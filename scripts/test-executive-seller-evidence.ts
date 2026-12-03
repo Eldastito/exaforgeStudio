@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { projectSellerEvidence } from "../src/server/ExecutiveSellerEvidenceService.js";
+const row = {storeId:"s",storeName:"Loja",sellerUserId:null,sellerName:"Pessoa",matricula:"1",sales:100,pecas:2,orders:1,source:"pdv",salesBySource:{pdv:100},doubleSourced:false};
+const confirmed = {status:"identified",seller:{id:"p",name:"Pessoa"}};
+assert.equal(projectSellerEvidence(row,confirmed,true).observedSales,100);
+assert.equal(projectSellerEvidence(row,{status:"unidentified",seller:null},true).sellerName,null);
+assert.equal(projectSellerEvidence(row,{status:"ambiguous",seller:null},true).observedSales,null);
+assert.equal(projectSellerEvidence(row,confirmed,false).observedSales,null);
+assert.equal(projectSellerEvidence({...row,salesBySource:{pdv:100,manual:100}},confirmed,true).observedSales,null);
+assert.equal(projectSellerEvidence({...row,salesBySource:{erp:100,manual:100}},confirmed,true).observedSales,null);
+assert.equal(projectSellerEvidence({...row,salesBySource:{pdv:100,zappflow:50},sales:150},confirmed,true).observedSales,150);
+assert.equal(projectSellerEvidence({...row,sales:Infinity},confirmed,true).observedSales,null);
+console.log("executive-seller-evidence: checks passed");

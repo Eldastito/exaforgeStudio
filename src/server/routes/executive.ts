@@ -14,8 +14,8 @@ import { ExecutiveOwnerReportService } from "../ExecutiveOwnerReportService.js";
 
 const router = Router();
 
-// Read-only executive report; financial data restricted to owner/admin.
-router.get("/owner-report", requireRole("owner", "admin"), (req: AuthRequest, res): any => {
+// Read-only executive report; network-wide financial data restricted to owner.
+router.get("/owner-report", requireRole("owner"), (req: AuthRequest, res): any => {
   const orgId = req.organizationId;
   if (!orgId) return res.status(401).json({ error: "Unauthorized" });
   try {

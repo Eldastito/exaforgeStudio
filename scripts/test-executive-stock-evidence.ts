@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import { summarizeStockRows } from "../src/server/ExecutiveStockEvidenceService.js";
+const row = (q:number|null,t:string|null=null) => ({product_service_id:"p",variant_id:"v",quantity_available:q,updated_at:t});
+const empty = summarizeStockRows([],"collection_sellout");
+assert.equal(empty.availability,"unavailable");
+assert.equal(empty.latestRecordedUpdate,null);
+const result = summarizeStockRows([row(4,"2026-12-03 10:00:00"),row(0,"2026-12-01 10:00:00"),row(-1),row(null),row(NaN)],"collection_sellout");
+assert.equal(result.recordedRows,5);
+assert.equal(result.positiveRows,1);
+assert.equal(result.zeroRows,1);
+assert.equal(result.negativeRows,1);
+assert.equal(result.unknownRows,2);
+assert.equal(result.zeroInterpretation,"cycle_end_or_policy_exception");
+assert.equal(result.oldestRecordedUpdate,"2026-12-01 10:00:00");
+assert.equal(result.latestRecordedUpdate,"2026-12-03 10:00:00");
+assert.equal(summarizeStockRows([row(0)],"continuous_replenishment").zeroInterpretation,"possible_stockout");
+console.log("executive-stock-evidence: checks passed");

@@ -1,10 +1,12 @@
 import { ExecutiveBusinessSnapshotService, type ExecutiveSnapshot } from "./ExecutiveBusinessSnapshotService.js";
 
+import { ExecutiveRetailWeeklyService } from "./ExecutiveRetailWeeklyService.js";
+
 const pillars = ["commercial", "operations", "finance"] as const;
 
 /** Read-only owner report. Snapshot metrics retain their original measurement window.
  * Never label current-state metrics as weekly totals. No delivery or scheduling here.
- * Caller MUST authorize owner/admin and derive orgId from authenticated context.
+ * Caller MUST authorize owner and derive orgId from authenticated context.
  */
 export function composeExecutiveOwnerReport(snapshot: ExecutiveSnapshot) {
   const sections = pillars.map(key => {
@@ -26,7 +28,7 @@ export function composeExecutiveOwnerReport(snapshot: ExecutiveSnapshot) {
     limitations: [
       "Indicadores usam a janela original de cada fonte; não representam necessariamente os últimos sete dias.",
       "Ausência de sinais não comprova ausência de problemas; fontes podem estar incompletas.",
-      "Comparação semanal, conciliação por loja e entrega automática ainda não integradas.",
+      "Indicadores semanais por loja estão no bloco retailWeekly; conciliação completa e entrega automática ainda não integradas.",
       "Recomendações são propostas para validação humana, não ações executadas.",
     ],
     sections,
@@ -38,6 +40,7 @@ export function composeExecutiveOwnerReport(snapshot: ExecutiveSnapshot) {
 export class ExecutiveOwnerReportService {
   static read(orgId: string) {
     if (!orgId || !orgId.trim()) throw new Error("Organization required");
-    return composeExecutiveOwnerReport(ExecutiveBusinessSnapshotService.read(orgId, { includeMoney: true }));
+    const report = composeExecutiveOwnerReport(ExecutiveBusinessSnapshotService.read(orgId, { includeMoney: true }));
+    return { ...report, retailWeekly: ExecutiveRetailWeeklyService.read(orgId) };
   }
 }

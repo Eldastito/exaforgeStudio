@@ -1,0 +1,43 @@
+import { ExecutiveBusinessSnapshotService, type ExecutiveSnapshot } from "./ExecutiveBusinessSnapshotService.js";
+
+const pillars = ["commercial", "operations", "finance"] as const;
+
+/** Read-only owner report. Snapshot metrics retain their original measurement window.
+ * Never label current-state metrics as weekly totals. No delivery or scheduling here.
+ * Caller MUST authorize owner/admin and derive orgId from authenticated context.
+ */
+export function composeExecutiveOwnerReport(snapshot: ExecutiveSnapshot) {
+  const sections = pillars.map(key => {
+    const p = snapshot.pillars[key];
+    const indicators = p.indicators.map(i => ({
+      metricKey: i.metricKey ?? null, unit: i.unit ?? null,
+      value: i.availability === "available" && i.basis !== "unknown" && !i.redacted && typeof i.value === "number" && Number.isFinite(i.value) ? i.value : null,
+      basis: i.basis ?? "unknown", availability: i.availability ?? "unavailable",
+      evidence: i.source ?? null,
+    }));
+    return { pillar: key, health: p.health, indicators, goals: p.goals,
+      exceptions: p.exceptions, recommendations: p.priorities,
+      missingIndicators: indicators.filter(i => i.value === null).length };
+  });
+  return {
+    schemaVersion: 1, organization: snapshot.organization,
+    generatedAt: snapshot.generatedAt, referenceMonth: snapshot.period.month,
+    reportKind: "current_snapshot" as const,
+    limitations: [
+      "Indicadores usam a janela original de cada fonte; não representam necessariamente os últimos sete dias.",
+      "Ausência de sinais não comprova ausência de problemas; fontes podem estar incompletas.",
+      "Comparação semanal, conciliação por loja e entrega automática ainda não integradas.",
+      "Recomendações são propostas para validação humana, não ações executadas.",
+    ],
+    sections,
+    attention: snapshot.attention,
+    missingIndicators: sections.reduce((n, s) => n + s.missingIndicators, 0),
+  };
+}
+
+export class ExecutiveOwnerReportService {
+  static read(orgId: string) {
+    if (!orgId || !orgId.trim()) throw new Error("Organization required");
+    return composeExecutiveOwnerReport(ExecutiveBusinessSnapshotService.read(orgId, { includeMoney: true }));
+  }
+}

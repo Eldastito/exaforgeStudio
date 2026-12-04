@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { summarizeRecoveryEvidence, projectFloorEvidence } from "../src/server/ExecutiveCustomerEvidenceService.js";
+const fact={ticket_id:"a",source:"orders",basis:"fact",revenue_recovered:100};
+const estimate={ticket_id:"b",source:"quotes",basis:"estimate",revenue_recovered:50};
+const s=summarizeRecoveryEvidence([fact,estimate,{...fact,ticket_id:"c",source:"quotes"}]);
+assert.equal(s.orderBackedAmount,100);
+assert.equal(s.estimatedAmount,50);
+assert.equal(s.reviewTickets,1);
+assert.equal(s.causalImpact,"not_proven");
+assert.equal(summarizeRecoveryEvidence([fact,fact]).orderBackedAmount,null);
+assert.equal(summarizeRecoveryEvidence([]).estimatedAmount,null);
+assert.equal(summarizeRecoveryEvidence([{...fact,revenue_recovered:Infinity}]).reviewTickets,1);
+const floor=projectFloorEvidence({inCalibration:true,totals:{attendances:0,decided:0,conversionDeclaredPct:0,conversionConfirmedPct:0}});
+assert.equal(floor.conversionDeclaredPct,null);
+assert.equal(floor.conversionConfirmedPct,null);
+assert.equal(floor.inCalibration,true);
+assert.equal(floor.performanceUse,"not_authorized_by_report");
+console.log("executive-customer-evidence: checks passed");

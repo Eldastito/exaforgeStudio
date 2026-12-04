@@ -30,7 +30,9 @@ async function main() {
   L.addPayable(A, { description: "Assinatura software", amount: 300, dueDate: "2026-12-31", category: "software" }); // tier C
   L.addReceivable(A, { description: "Cliente atrasado", amount: 1500, dueDate: "2020-01-01" }); // vencido
 
-  const plan = P.plan(A);
+  // A despesa de dezembro não deve alterar o cenário de novembro com a passagem do relógio.
+  const period = "2026-11";
+  const plan = P.plan(A, { period });
   const sec = (k: string) => plan.sections.find((s: any) => s.key === k);
   check("1.1 objetivo + disclaimer", /equilíbrio financeiro/.test(plan.objective) && !!plan.disclaimer);
   check("1.2 4 seções", plan.sections.length === 4);
@@ -46,8 +48,14 @@ async function main() {
   const B = `org_${randomUUID().slice(0, 8)}`;
   db.prepare(`INSERT INTO organization_settings (id, organization_id, business_name, status) VALUES (?, ?, 'B', 'active')`).run(randomUUID(), B);
   D.create(B, { creditor: "Fazenda", category: "tax", amountTotal: 10000, legalRisk: "high" }, "u1");
-  check("3.1 legal alto → professionalReviewRecommended", P.plan(B).professionalReviewRecommended === true);
-  check("3.2 org A (sem legal alto) → sem escalonamento forçado", P.plan(A).professionalReviewRecommended === false);
+  check("3.1 legal alto → professionalReviewRecommended", P.plan(B, { period }).professionalReviewRecommended === true);
+  const noMixed = P.plan(A, { period });
+  check("3.2 org A (sem legal alto e sem crise mista) → sem escalonamento forçado", noMixed.crisis.shape !== "mixed" && noMixed.professionalReviewRecommended === false);
+  // A mesma organização, no mês da despesa, tem resultado operacional negativo
+  // e serviço de dívida não coberto. A crise mista exige revisão profissional
+  // mesmo SEM risco jurídico alto; não enfraquecer essa proteção para passar CI.
+  const mixed = P.plan(A, { period: "2026-12" });
+  check("3.3 org A (crise mista sem legal alto) → revisão profissional", mixed.crisis.shape === "mixed" && mixed.professionalReviewRecommended === true);
 
   // ── 4. Sugestão de missão (sugere, nunca cria) ──
   const ms = P.suggestMission(A);
@@ -58,14 +66,14 @@ async function main() {
   check("4.5 title restaurar equilíbrio", /Restaurar equilíbrio/.test(ms.draft.title));
 
   // ── 5. Dinheiro role-gated ──
-  const planR = P.plan(A, { includeMoney: false });
+  const planR = P.plan(A, { includeMoney: false, period });
   check("5.1 plano redacted", planR.redacted === true);
   check("5.2 itens de corte com R$ redigido", planR.sections.find((s: any) => s.key === "estancar_saida").items.every((i: any) => i.amount === null));
 
   // ── 6. Isolamento ──
   const E = `org_${randomUUID().slice(0, 8)}`;
   db.prepare(`INSERT INTO organization_settings (id, organization_id, business_name, status) VALUES (?, ?, 'E', 'active')`).run(randomUUID(), E);
-  const planE = P.plan(E);
+  const planE = P.plan(E, { period });
   check("6.1 org vazia: renegociar/estancar sem itens", planE.sections.find((s: any) => s.key === "renegociar_dividas").items.length === 0 && planE.sections.find((s: any) => s.key === "estancar_saida").items.length === 0);
 
   const passed = results.filter((x) => x.ok).length;

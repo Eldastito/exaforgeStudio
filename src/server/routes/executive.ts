@@ -10,7 +10,21 @@ import { ExecutiveFinanceService } from "../ExecutiveFinanceService.js";
 import { KeyPersonDependencyService } from "../KeyPersonDependencyService.js";
 import { ExecutiveProactiveService } from "../ExecutiveProactiveService.js";
 
+import { ExecutiveOwnerReportService } from "../ExecutiveOwnerReportService.js";
+
 const router = Router();
+
+// Read-only executive report; network-wide financial data restricted to owner.
+router.get("/owner-report", requireRole("owner"), (req: AuthRequest, res): any => {
+  const orgId = req.organizationId;
+  if (!orgId) return res.status(401).json({ error: "Unauthorized" });
+  try {
+    res.setHeader("Cache-Control", "no-store");
+    return res.json(ExecutiveOwnerReportService.read(orgId));
+  } catch {
+    return res.status(500).json({ error: "Não foi possível gerar o relatório executivo." });
+  }
+});
 
 // GET /api/executive/briefing — briefing do dia (dados reais).
 router.get("/briefing", async (req: AuthRequest, res): Promise<any> => {

@@ -6,8 +6,10 @@ import { BrainCircuit, Send, Sparkles, RefreshCw, ListChecks, MessageSquare, Tre
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { useStore } from '@/src/store/useStore';
 
+import { ExecutiveOwnerCenter, canShowOwnerCenter } from './ExecutiveOwnerCenter';
+
 type Msg = { role: 'user' | 'ai'; text: string };
-type Tab = 'empresa' | 'conversar' | 'decidir' | 'plano' | 'funciona' | 'operacoes' | 'recuperacao';
+type Tab = 'relatorio' | 'empresa' | 'conversar' | 'decidir' | 'plano' | 'funciona' | 'operacoes' | 'recuperacao';
 
 const DOMAIN_LABEL: Record<string, string> = {
   finance: 'Finanças', production: 'Produção', procurement: 'Compras', inventory: 'Estoque',
@@ -39,7 +41,8 @@ export function ExecutiveView() {
           <BrainCircuit className="h-6 w-6 text-indigo-400" /> Diretor Executivo IA
         </h2>
         <p className="text-sm text-zinc-400 mt-1">Pergunte qualquer coisa sobre o seu negócio, ou acompanhe o plano de ação — tudo com dados reais do sistema, nada inventado.</p>
-        <div className="flex gap-2 mt-4">
+        <div className="flex flex-wrap gap-2 mt-4">
+          {canShowOwnerCenter() && <TabButton active={tab === 'relatorio'} onClick={() => setTab('relatorio')} icon={<ListChecks className="h-4 w-4" />} label="Inteligência Executiva" />}
           <TabButton active={tab === 'empresa'} onClick={() => setTab('empresa')} icon={<Activity className="h-4 w-4" />} label="Minha empresa" />
           <TabButton active={tab === 'conversar'} onClick={() => setTab('conversar')} icon={<MessageSquare className="h-4 w-4" />} label="Conversar" />
           <TabButton active={tab === 'decidir'} onClick={() => setTab('decidir')} icon={<Target className="h-4 w-4" />} label="Analisar decisão" />
@@ -49,7 +52,7 @@ export function ExecutiveView() {
           {showOperacoes && <TabButton active={tab === 'recuperacao'} onClick={() => setTab('recuperacao')} icon={<Handshake className="h-4 w-4" />} label="Recuperação" />}
         </div>
       </div>
-      {tab === 'empresa' ? <MinhaEmpresaTab /> : tab === 'conversar' ? <ConversarTab /> : tab === 'decidir' ? <DecidirTab /> : tab === 'plano' ? <PlanoDeAcaoTab /> : tab === 'operacoes' ? <OperacoesTab /> : tab === 'recuperacao' ? <RecuperacaoTab /> : <FuncionaTab />}
+      {tab === 'relatorio' && canShowOwnerCenter() ? <ExecutiveOwnerCenter /> : tab === 'empresa' || tab === 'relatorio' ? <MinhaEmpresaTab /> : tab === 'conversar' ? <ConversarTab /> : tab === 'decidir' ? <DecidirTab /> : tab === 'plano' ? <PlanoDeAcaoTab /> : tab === 'operacoes' ? <OperacoesTab /> : tab === 'recuperacao' ? <RecuperacaoTab /> : <FuncionaTab />}
     </div>
   );
 }

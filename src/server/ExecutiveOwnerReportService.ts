@@ -10,6 +10,8 @@ import { ExecutiveStockEvidenceService } from "./ExecutiveStockEvidenceService.j
 
 import { ExecutiveCustomerEvidenceService } from "./ExecutiveCustomerEvidenceService.js";
 
+import { diagnoseOwnerReport } from "./ExecutiveOwnerDiagnosisService.js";
+
 const pillars = ["commercial", "operations", "finance"] as const;
 
 /** Read-only owner report. Snapshot metrics retain their original measurement window.
@@ -49,6 +51,8 @@ export class ExecutiveOwnerReportService {
   static read(orgId: string) {
     if (!orgId || !orgId.trim()) throw new Error("Organization required");
     const report = composeExecutiveOwnerReport(ExecutiveBusinessSnapshotService.read(orgId, { includeMoney: true }));
-    return { ...report, retailWeekly: ExecutiveRetailWeeklyService.read(orgId), sellerEvidence: ExecutiveSellerEvidenceService.read(orgId), commissionEvidence: ExecutiveCommissionEvidenceService.read(orgId), stockEvidence: ExecutiveStockEvidenceService.read(orgId), customerEvidence: ExecutiveCustomerEvidenceService.read(orgId) };
+    const now = new Date();
+    const evidence = { retailWeekly: ExecutiveRetailWeeklyService.read(orgId, now), sellerEvidence: ExecutiveSellerEvidenceService.read(orgId, now), commissionEvidence: ExecutiveCommissionEvidenceService.read(orgId, now), stockEvidence: ExecutiveStockEvidenceService.read(orgId, now), customerEvidence: ExecutiveCustomerEvidenceService.read(orgId, now) };
+    return { ...report, ...evidence, diagnosis: diagnoseOwnerReport(evidence) };
   }
 }

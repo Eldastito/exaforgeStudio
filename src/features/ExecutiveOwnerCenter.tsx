@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { apiFetch, currentOrgId } from '@/src/lib/api';
 import { Button } from '@/src/components/ui/button';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Download } from 'lucide-react';
 import type { ExecutiveOwnerReportService } from '../server/ExecutiveOwnerReportService.js';
 
 type Report = ReturnType<typeof ExecutiveOwnerReportService.read>;
@@ -20,6 +20,25 @@ export function ExecutiveOwnerCenter() {
   const [state,setState]=useState<{org:string|null;report:Report|null;error:string|null;loading:boolean}>({org:orgId,report:null,error:null,loading:true});
   const [revision,setRevision]=useState(0);
   const [selected,setSelected]=useState('');
+  const [downloading,setDownloading]=useState(false);
+  const [downloadError,setDownloadError]=useState<string|null>(null);
+  const download=async()=>{
+    const requestedOrg=currentOrgId();
+    if(!requestedOrg||requestedOrg!==orgId||!canShowOwnerCenter()||downloading)return;
+    setDownloading(true);setDownloadError(null);
+    try{
+      const response=await apiFetch('/api/executive/owner-report/pdf',{cache:'no-store'});
+      if(!response.ok||!response.headers.get('content-type')?.includes('application/pdf'))throw new Error('Não foi possível baixar o PDF.');
+      const blob=await response.blob();
+      if(currentOrgId()!==requestedOrg||!canShowOwnerCenter())return;
+      const url=URL.createObjectURL(blob);
+      const anchor=document.createElement('a');
+      anchor.href=url;anchor.download='relatorio-executivo.pdf';
+      document.body.appendChild(anchor);
+      try{anchor.click();}finally{anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    }catch{if(currentOrgId()===requestedOrg)setDownloadError('Falha ao baixar PDF. Confira seu acesso e tente novamente.');}
+    finally{setDownloading(false);}
+  };
   useEffect(()=>{
     const controller=new AbortController();
     let active=true;
@@ -40,6 +59,8 @@ export function ExecutiveOwnerCenter() {
   const findings=r?.diagnosis.findings.filter(f=>!selected||f.storeId===selected||f.storeId===null)||[];
   return <div className="flex-1 overflow-y-auto p-4 md:p-6 text-zinc-100 space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-xl font-semibold">Central de Inteligência Executiva</h3><p className="text-sm text-zinc-400">Relatório sob demanda • leitura e recomendações</p></div><Button variant="outline" onClick={()=>setRevision(v=>v+1)} disabled={state.loading}><RefreshCw className="h-4 w-4 mr-2"/>Atualizar</Button></header>
+    {r&&<div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={download} disabled={downloading}><Download className="h-4 w-4 mr-2"/>{downloading?'Gerando PDF…':'Baixar PDF da rede completa'}</Button><span className="text-xs text-zinc-400">Confidencial • nova leitura dos dados; não aplica o filtro por loja.</span></div>}
+    {downloadError&&<p role="alert" className="text-sm text-red-300">{downloadError}</p>}
     {!r && <p role="status" className="text-sm text-zinc-400">{state.org!==orgId||state.loading?'Carregando relatório…':state.error||'Relatório indisponível.'}</p>}
     {r&&<>
       <section className={panel}><h4 className="font-semibold">Resumo executivo</h4><p className="text-xs text-zinc-400">Gerado em {new Date(r.generatedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})} • horário de Brasília</p>

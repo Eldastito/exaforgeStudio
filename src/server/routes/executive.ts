@@ -12,7 +12,25 @@ import { ExecutiveProactiveService } from "../ExecutiveProactiveService.js";
 
 import { ExecutiveOwnerReportService } from "../ExecutiveOwnerReportService.js";
 
+import { ExecutiveOwnerPdfService } from "../ExecutiveOwnerPdfService.js";
+
 const router = Router();
+
+// Private direct download. Never publish the document under /media.
+router.get("/owner-report/pdf", requireRole("owner"), async (req: AuthRequest, res): Promise<any> => {
+  const orgId = req.organizationId;
+  res.setHeader("Cache-Control", "private, no-store");
+  if (!orgId) return res.status(401).json({ error: "Unauthorized" });
+  try {
+    const pdf = await ExecutiveOwnerPdfService.render(orgId);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", 'attachment; filename="relatorio-executivo.pdf"');
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    return res.send(pdf);
+  } catch {
+    return res.status(500).json({ error: "Não foi possível gerar o PDF executivo." });
+  }
+});
 
 // Read-only executive report; network-wide financial data restricted to owner.
 router.get("/owner-report", requireRole("owner"), (req: AuthRequest, res): any => {

@@ -1,0 +1,67 @@
+import { ReportPdfService } from "./ReportPdfService.js";
+import { ExecutiveOwnerReportService } from "./ExecutiveOwnerReportService.js";
+
+type Report = ReturnType<typeof ExecutiveOwnerReportService.read>;
+type Section = { heading:string; lines:string[] };
+const number=(n:unknown)=>typeof n==="number"&&Number.isFinite(n)?n.toLocaleString("pt-BR"):"Não disponível";
+const money=(n:unknown)=>typeof n==="number"&&Number.isFinite(n)?n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"}):"Não disponível";
+const pct=(n:unknown)=>typeof n==="number"&&Number.isFinite(n)?number(n)+"%":"Não disponível";
+const period=(p:{start:string;end:string})=>p.start+" a "+p.end;
+const pillars:Record<string,string>={commercial:"Comercial",operations:"Operações",finance:"Financeiro"};
+const health:Record<string,string>={critical:"Crítico",attention:"Atenção",ok:"OK",unknown:"Sem dados"};
+
+/** Compose from the owner report only. Do not export customer PII, seller IDs,
+ * raw signal payloads or unresolved individual names. No calculation of new KPIs. */
+export function composeOwnerPdf(report:Report) {
+  const sections:Section[]=[];
+  const add=(heading:string,lines:string[])=>sections.push({heading,lines:lines.length?lines:["Sem registros nesta leitura; cobertura não confirmada."]});
+  const stores=report.retailWeekly.stores;
+  add("1. Resumo executivo",[
+    ...report.sections.map(s=>`${pillars[s.pillar]||s.pillar}: ${health[s.health]||"Não confirmado"} | indicadores indisponíveis: ${s.missingIndicators}`),
+    `Recomendações propostas: ${report.diagnosis.findings.length}. Ausência de achados não comprova ausência de problemas.`,
+    "Indicadores do panorama atual (não são totais semanais):",
+    ...report.sections.flatMap(s=>s.indicators.map(i=>`${pillars[s.pillar]} / ${i.metricKey||"Indicador"}: ${i.unit==="BRL"?money(i.value):i.unit==="percent"?pct(i.value):number(i.value)} | base: ${i.basis} | disponibilidade: ${i.availability} | fonte: ${i.evidence||"Não informada"}`))
+  ]);
+  add("2. Vendas e cotas por unidade",[
+    "Semana completa: "+period(report.retailWeekly.periods.current)+"; anterior: "+period(report.retailWeekly.periods.previous),
+    "Fonte oficial para metas/comissões: "+report.retailWeekly.source+". Valores parciais; não são faturamento contábil.",
+    ...stores.flatMap(s=>[s.storeName,`  Vendas registradas: ${money(s.current.recordedSales)} | semana anterior: ${money(s.previous.recordedSales)}`,`  Cota registrada: ${money(s.current.recordedQuota)} | atingimento apenas nos dias pareados: ${pct(s.current.pairedAttainmentPercent)} | dias pareados: ${s.current.pairedDays}`,`  Dias sem fonte oficial: ${s.current.missingOfficial} | divergências: ${s.current.divergenceDays} | ambíguos: ${s.current.ambiguousDays}`])
+  ]);
+  add("3. Evidências de vendas por vendedor (agregado)",[report.sellerEvidence.current,report.sellerEvidence.previous].map(s=>`${period(s.period)}: ${s.rows.length} registros agregados; ${s.reviewRows} para revisão; ${s.pdvRowsWithoutSellerCode} registros PDV sem código. Sem ranking ou avaliação individual.`));
+  add("4. Metas, corridas e comissões",[
+    "Mês encerrado: "+report.commissionEvidence.month+" | origem: "+report.commissionEvidence.source,
+    "Valor aprovado registrado: "+money(report.commissionEvidence.runs.approvedAmount)+". Pagamento não confirmado.",
+    "Apurações sobrepostas: "+report.commissionEvidence.runs.overlappingRunCount+" | revisão necessária: "+(report.commissionEvidence.runs.requiresReview?"Sim":"Não sinalizada"),
+    ...(report.commissionEvidence.raceStores||[]).map((s:any)=>`${s.storeName}: ${s.monthly.quotaRecords} registros com cota válida, ${s.monthly.withoutUsableQuota} sem cota válida; política: ${s.policyStatus||"Não confirmada"}.`)
+  ]);
+  add("5. Estoque e demanda",[
+    "Saldo: fotografia atual, não inventário físico confirmado. Estratégia: "+report.stockEvidence.strategy,
+    ...report.stockEvidence.stores.map(s=>`${s.storeName}: positivos ${number(s.stock?.positiveRows)}; zerados ${number(s.stock?.zeroRows)}; negativos ${number(s.stock?.negativeRows)}; sem saldo válido ${number(s.stock?.unknownRows)}. Demandas registradas: ${s.currentDemand.registeredEvents} (${period(s.currentDemand.period)}). Cobertura não confirmada.`)
+  ]);
+  const crm=report.customerEvidence;
+  add("6. Clientes, CRM e atendimento",[
+    `Oportunidades paradas observadas: ${crm.opportunities.observedCount} (amostra limitada; prazo: ${crm.opportunities.thresholdDays} dias).`,
+    ...[crm.recovery.current,crm.recovery.previous].map(s=>`${period(s.period)}: recuperação atribuída respaldada por pedidos: ${money(s.orderBackedAmount)}; estimativas: ${money(s.estimatedAmount)}. Causalidade não comprovada. Tickets repetidos excluídos: ${s.repeatedTicketsExcluded}.`),
+    "Atendimento presencial usa a janela UTC do serviço existente:",
+    ...crm.floor.stores.map(s=>`${s.storeName}: atendimentos registrados ${s.current.recordedAttendances}; declarados ${pct(s.current.conversionDeclaredPct)}; confirmados ${pct(s.current.conversionConfirmedPct)}; sem desfecho conhecido ${number(s.current.unknown)}. Calibração: ${s.current.inCalibration?"Sim":"Não sinalizada"}.`)
+  ]);
+  add("7. Diagnóstico e plano sugerido",report.diagnosis.findings.flatMap(f=>[
+    `${f.priority} | ${f.storeId?stores.find(s=>s.storeId===f.storeId)?.storeName||"Loja":"Rede"} | ${f.observation}`,
+    ...(f.hypothesis?["Hipótese: "+f.hypothesis]:[]),
+    "Ação sugerida: "+f.action,`Papel sugerido: ${f.responsibleRole} | Prazo sugerido: ${f.suggestedDays} dias`,
+    "Critério de sucesso: "+f.successCriterion,
+    ...f.evidence.map(e=>`Evidência: ${e.source} / ${e.metric}: ${number(e.value)} | ${e.window}`)
+  ]));
+  add("8. Qualidade e limitações",[
+    ...report.limitations,...report.retailWeekly.limitations,...report.sellerEvidence.limitations,...report.commissionEvidence.limitations,...report.stockEvidence.limitations,...crm.limitations,...report.diagnosis.limitations,
+    "Recomendações não foram executadas. Nenhuma tarefa foi atribuída."
+  ]);
+  return {title:"Relatório de Inteligência Executiva",subtitle:"CONFIDENCIAL | Rede completa | Leitura sob demanda em "+report.generatedAt,sections,footer:"ZapFlow - uso gerencial restrito ao destinatário autorizado. Não constitui demonstração contábil."};
+}
+export class ExecutiveOwnerPdfService {
+  /** Caller authorizes owner and derives orgId from authenticated session.
+   * No disk persistence, public URL, S3 mirror or client-supplied report. */
+  static render(orgId:string):Promise<Buffer> {
+    return ReportPdfService.renderSimplePdf(orgId,composeOwnerPdf(ExecutiveOwnerReportService.read(orgId)));
+  }
+}

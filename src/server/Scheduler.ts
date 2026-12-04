@@ -105,6 +105,13 @@ export class Scheduler {
 
   /** Passe rápido (5 min): tarefas sensíveis a minutos. */
   static async fastPass() {
+    // Opt-in owner report capture, using the existing five-minute pass.
+    // No delivery or public links in this stage.
+    try {
+      const { ExecutiveOwnerScheduleService } = await import("./ExecutiveOwnerScheduleService.js");
+      ExecutiveOwnerScheduleService.pass();
+    } catch (e) { console.error('[Scheduler] captura executiva falhou', e); }
+
     // ADR-154 F8.7 — rede de segurança dos Protocolos: dispara ativações
     // vencidas cujo timer local morreu num restart (claim atômico impede
     // ligação dupla quando timer e passe correm juntos).

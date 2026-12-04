@@ -16,7 +16,19 @@ import { ExecutiveOwnerPdfService } from "../ExecutiveOwnerPdfService.js";
 
 import { ExecutiveOwnerHistoryService } from "../ExecutiveOwnerHistoryService.js";
 
+import { ExecutiveOwnerScheduleService } from "../ExecutiveOwnerScheduleService.js";
+
 const router = Router();
+router.get("/owner-schedule",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ if(!req.organizationId)return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerScheduleService.get(req.organizationId));}catch{return res.status(500).json({error:"Agendamento indisponível."});}
+});
+router.put("/owner-schedule",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ if(!req.organizationId)return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerScheduleService.save(req.organizationId,req.user?.userId||req.user?.id||null,req.body));}catch{return res.status(400).json({error:"Não foi possível salvar o agendamento. Confira os campos."});}
+});
 
 router.get("/owner-history", requireRole("owner"), (req: AuthRequest,res): any=>{
   res.setHeader("Cache-Control","private, no-store");

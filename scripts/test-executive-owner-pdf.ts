@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { composeOwnerPdf } from "../src/server/ExecutiveOwnerPdfService.js";
+const period={start:"2026-11-23",end:"2026-11-29"};
+const week={recordedSales:null,recordedQuota:100,pairedAttainmentPercent:null,pairedDays:0,missingOfficial:1,divergenceDays:0,ambiguousDays:0};
+const seller={period,rows:[{sellerName:"NOME PRIVADO",sellerId:"ID PRIVADO"}],reviewRows:1,pdvRowsWithoutSellerCode:0};
+const recovery={period,orderBackedAmount:null,estimatedAmount:0,repeatedTicketsExcluded:0};
+const r={generatedAt:"2026-12-04T12:00:00Z",sections:[],limitations:[],retailWeekly:{periods:{current:period,previous:period},source:"folha",stores:[{storeId:"s",storeName:"Loja teste",current:week,previous:week}],limitations:[]},sellerEvidence:{current:seller,previous:seller,limitations:[]},commissionEvidence:{month:"2026-11",source:"race",runs:{approvedAmount:null,overlappingRunCount:0,requiresReview:false},raceStores:[],limitations:[]},stockEvidence:{strategy:"collection_sellout",stores:[],limitations:[]},customerEvidence:{opportunities:{observedCount:0,thresholdDays:10},recovery:{current:recovery,previous:recovery},floor:{stores:[]},limitations:[]},diagnosis:{findings:[{priority:"P2",storeId:"s",observation:"Observação",hypothesis:"Hipótese não comprovada",action:"Conferir",responsibleRole:"Gestão",suggestedDays:3,successCriterion:"Conciliação",evidence:[{source:"retailWeekly",metric:"pairedDays",value:0,window:"semana"}]}],limitations:[]}} as unknown as Parameters<typeof composeOwnerPdf>[0];
+const pdf=composeOwnerPdf(r);
+const text=JSON.stringify(pdf);
+assert.equal(pdf.sections.length,8);
+assert.ok(pdf.subtitle.includes("CONFIDENCIAL"));
+assert.ok(text.includes("Vendas registradas: Não disponível"));
+assert.ok(text.includes("Pagamento não confirmado"));
+assert.ok(text.includes("Hipótese: Hipótese não comprovada"));
+assert.ok(text.includes("Causalidade não comprovada"));
+assert.ok(!text.includes("NOME PRIVADO"));
+assert.ok(!text.includes("ID PRIVADO"));
+console.log("executive-owner-pdf: projection checks passed");

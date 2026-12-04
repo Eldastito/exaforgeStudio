@@ -4,6 +4,8 @@ import { Button } from '@/src/components/ui/button';
 import { RefreshCw, Download } from 'lucide-react';
 import type { ExecutiveOwnerReportService } from '../server/ExecutiveOwnerReportService.js';
 
+import { ExecutiveOwnerHistory } from './ExecutiveOwnerHistory';
+
 type Report = ReturnType<typeof ExecutiveOwnerReportService.read>;
 const money=(n:number|null|undefined)=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):'Não disponível';
 const pct=(n:number|null|undefined)=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('pt-BR')+'%':'Não disponível';
@@ -60,6 +62,7 @@ export function ExecutiveOwnerCenter() {
   return <div className="flex-1 overflow-y-auto p-4 md:p-6 text-zinc-100 space-y-4">
     <header className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-xl font-semibold">Central de Inteligência Executiva</h3><p className="text-sm text-zinc-400">Relatório sob demanda • leitura e recomendações</p></div><Button variant="outline" onClick={()=>setRevision(v=>v+1)} disabled={state.loading}><RefreshCw className="h-4 w-4 mr-2"/>Atualizar</Button></header>
     {r&&<div className="flex flex-wrap items-center gap-2"><Button variant="outline" onClick={download} disabled={downloading}><Download className="h-4 w-4 mr-2"/>{downloading?'Gerando PDF…':'Baixar PDF da rede completa'}</Button><span className="text-xs text-zinc-400">Confidencial • nova leitura dos dados; não aplica o filtro por loja.</span></div>}
+    {orgId&&canShowOwnerCenter()&&<div key={orgId}><ExecutiveOwnerHistory orgId={orgId} allowed={canShowOwnerCenter}/></div>}
     {downloadError&&<p role="alert" className="text-sm text-red-300">{downloadError}</p>}
     {!r && <p role="status" className="text-sm text-zinc-400">{state.org!==orgId||state.loading?'Carregando relatório…':state.error||'Relatório indisponível.'}</p>}
     {r&&<>

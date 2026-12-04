@@ -14,7 +14,40 @@ import { ExecutiveOwnerReportService } from "../ExecutiveOwnerReportService.js";
 
 import { ExecutiveOwnerPdfService } from "../ExecutiveOwnerPdfService.js";
 
+import { ExecutiveOwnerHistoryService } from "../ExecutiveOwnerHistoryService.js";
+
 const router = Router();
+
+router.get("/owner-history", requireRole("owner"), (req: AuthRequest,res): any=>{
+  res.setHeader("Cache-Control","private, no-store");
+  if(!req.organizationId)return res.status(401).json({error:"Unauthorized"});
+  try{return res.json(ExecutiveOwnerHistoryService.list(req.organizationId));}
+  catch{return res.status(500).json({error:"Histórico indisponível."});}
+});
+router.post("/owner-history", requireRole("owner"), (req: AuthRequest,res): any=>{
+  res.setHeader("Cache-Control","private, no-store");
+  if(!req.organizationId)return res.status(401).json({error:"Unauthorized"});
+  try{const entry=ExecutiveOwnerHistoryService.capture(req.organizationId,req.user?.userId||req.user?.id||null);return res.status(entry.created?201:200).json(entry);}
+  catch{return res.status(500).json({error:"Não foi possível registrar o relatório."});}
+});
+router.get("/owner-history/:id", requireRole("owner"), (req: AuthRequest,res): any=>{
+  res.setHeader("Cache-Control","private, no-store");
+  if(!req.organizationId)return res.status(401).json({error:"Unauthorized"});
+  try{const entry=ExecutiveOwnerHistoryService.detail(req.organizationId,String(req.params.id));return entry?res.json(entry):res.status(404).json({error:"Relatório indisponível."});}
+  catch{return res.status(500).json({error:"Histórico indisponível."});}
+});
+router.get("/owner-history/:id/pdf", requireRole("owner"), async (req: AuthRequest,res): Promise<any>=>{
+  res.setHeader("Cache-Control","private, no-store");
+  if(!req.organizationId)return res.status(401).json({error:"Unauthorized"});
+  try{
+    const pdf=await ExecutiveOwnerHistoryService.pdf(req.organizationId,String(req.params.id));
+    if(!pdf)return res.status(404).json({error:"Relatório indisponível."});
+    res.setHeader("Content-Type","application/pdf");
+    res.setHeader("Content-Disposition",'attachment; filename="relatorio-executivo-historico.pdf"');
+    res.setHeader("X-Content-Type-Options","nosniff");
+    return res.send(pdf);
+  }catch{return res.status(500).json({error:"Histórico indisponível."});}
+});
 
 // Private direct download. Never publish the document under /media.
 router.get("/owner-report/pdf", requireRole("owner"), async (req: AuthRequest, res): Promise<any> => {

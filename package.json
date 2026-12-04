@@ -1208,6 +1208,7 @@
     "test:ceo-golden-path": "tsx scripts/test-ceo-golden-path.ts",
     "test:ceo-hardening": "tsx scripts/test-ceo-hardening.ts",
     "test:key-person-dependency": "tsx scripts/test-key-person-dependency.ts",
+    "test:executive-owner-diagnosis": "tsx scripts/test-executive-owner-diagnosis.ts",
     "test:executive-proactive-briefing": "tsx scripts/test-executive-proactive-briefing.ts",
     "test:users-email-rebuild": "tsx scripts/test-users-email-rebuild.ts",
     "test:switch-org": "tsx scripts/test-switch-org.ts",

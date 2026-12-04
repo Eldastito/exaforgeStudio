@@ -1,0 +1,18 @@
+import assert from "node:assert/strict";
+import { diagnoseOwnerReport } from "../src/server/ExecutiveOwnerDiagnosisService.js";
+const period={start:"2026-11-23",end:"2026-11-29"};
+const current={missingOfficial:1,ambiguousDays:0,divergenceDays:0,fallbackDays:0,observedDays:3,pairedDays:3,pairedAttainmentPercent:80};
+const input={retailWeekly:{periods:{current:period},stores:[{storeId:"a",current}]},stockEvidence:{generatedAt:"2026-12-04T12:00:00Z",stores:[{storeId:"a",stock:{negativeRows:2},currentDemand:{period,registeredEvents:4}}]},sellerEvidence:{current:{period,reviewRows:1,pdvRowsWithoutSellerCode:2}},customerEvidence:{opportunities:{observedCount:3}},commissionEvidence:{period,runs:{requiresReview:true,runs:[{status:"approved"},{status:"approved"}]}}} as unknown as Parameters<typeof diagnoseOwnerReport>[0];
+const result=diagnoseOwnerReport(input);
+assert.equal(result.findings.length,6);
+assert.equal(result.findings[0].priority,"P1");
+assert.ok(result.findings.every(f=>f.status==="proposed"&&f.successCriterion&&f.evidence.length));
+const cross=result.findings.find(f=>f.code==="quota_demand_investigation");
+assert.ok(cross?.hypothesis?.includes("não foram confirmadas"));
+assert.equal(cross?.storeId,"a");
+input.stockEvidence.stores[0].currentDemand.period={start:"2026-11-16",end:"2026-11-22"};
+assert.ok(!diagnoseOwnerReport(input).findings.some(f=>f.code==="quota_demand_investigation"));
+input.stockEvidence.stores[0].currentDemand.period=period;
+input.retailWeekly.stores[0].current.pairedAttainmentPercent=null;
+assert.ok(!diagnoseOwnerReport(input).findings.some(f=>f.code==="quota_demand_investigation"));
+console.log("executive-owner-diagnosis: checks passed");

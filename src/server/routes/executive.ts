@@ -25,6 +25,7 @@ import { ExecutiveOwnerConversationService } from "../ExecutiveOwnerConversation
 import { ExecutiveOwnerInterventionService } from "../ExecutiveOwnerInterventionService.js";
 
 import { ExecutiveOwnerInterventionGovernanceService } from "../ExecutiveOwnerInterventionGovernanceService.js";
+import { ExecutiveOwnerInterventionAlertService } from "../ExecutiveOwnerInterventionAlertService.js";
 
 const router = Router();
 function interventionGovernanceError(res:any,e:unknown){
@@ -35,6 +36,13 @@ function interventionGovernanceError(res:any,e:unknown){
  if(code==="MISSION_LAYER_DISABLED"||code==="INVALID_MISSION_STATE"||code==="ALREADY_APPROVED")return res.status(409).json({error:"A intervenção não pode ser aprovada neste estado. Atualize a consulta."});
  return res.status(500).json({error:"Governança da intervenção indisponível."});
 }
+router.get("/owner-interventions/alerts",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerInterventionAlertService.list(req.organizationId,actor));}
+ catch(e:unknown){return interventionGovernanceError(res,e);}
+});
 router.get("/owner-interventions/monitoring",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");
  const actor=req.user?.userId||req.user?.id;

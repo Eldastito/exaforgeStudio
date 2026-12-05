@@ -1,6 +1,7 @@
 import {Router} from "express";
 import type {AuthRequest} from "../middleware/auth.js";
 import {ExecutiveAssignedInterventionService as Assigned} from "../ExecutiveAssignedInterventionService.js";
+import {ExecutiveInterventionReceiptService as Receipt} from "../ExecutiveInterventionReceiptService.js";
 const router=Router();
 // Mounted only on protectedApi: verified JWT/cookie, tenant and session guards.
 // Identity is derived exclusively from the authenticated request, never parameters.
@@ -22,5 +23,19 @@ router.get("/:id",(req:AuthRequest,res):any=>{
   const item=Assigned.detail(req.organizationId,actor,String(req.params.id));
   return item?res.json(item):res.status(404).json({error:"Intervenção indisponível."});
  }catch(e:unknown){return handleError(res,e);}
+});
+router.post("/:id/acknowledge",(req:AuthRequest,res):any=>{
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string"||!actor)return res.status(401).json({error:"Unauthorized"});
+ try{
+  const result=Receipt.acknowledge(req.organizationId,actor,String(req.params.id),req.body);
+  return res.status(result.created?201:200).json(result);
+ }catch(e:unknown){
+  const code=e instanceof Error?e.message:"";
+  if(code==="INVALID_CONFIRMATION")return res.status(400).json({error:"Confirme expressamente o recebimento."});
+  if(code==="INTERVENTION_NOT_FOUND")return res.status(404).json({error:"Intervenção indisponível."});
+  if(code==="INTERVENTION_CLOSED")return res.status(409).json({error:"Intervenção encerrada."});
+  return handleError(res,e);
+ }
 });
 export default router;

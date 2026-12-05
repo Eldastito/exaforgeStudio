@@ -2,12 +2,16 @@ import db from "./db.js";
 import {ExecutiveOwnerInterventionGovernanceService as G} from "./ExecutiveOwnerInterventionGovernanceService.js";
 type Snapshot=ReturnType<typeof G.monitoring>;
 type Item=Snapshot["items"][number];
-type Kind="review_required"|"overdue"|"due_today"|"due_soon";
+type Kind="review_required"|"overdue"|"due_today"|"due_soon"|"receipt_pending";
 export function interventionAlertKind(item:Item):Kind|null{
  if(item.closed)return null;
  if(item.needsReview)return "review_required";
  if(!item.approved)return null;
- return item.dueState==="overdue"||item.dueState==="due_today"||item.dueState==="due_soon"?item.dueState:null;
+ if(item.dueState==="overdue"||item.dueState==="due_today"||item.dueState==="due_soon")return item.dueState;
+ // A pending receipt is informational, not a missed SLA or a conduct assessment.
+ // No arbitrary grace period: an approved, accessible open assignment can be pending.
+ if(item.approvalConsistent&&item.scopeAuthorized&&item.responsible?.active&&item.missionStatus!=="draft"&&item.deadline&&!item.acknowledgedAt)return "receipt_pending";
+ return null;
 }
 function ensure(){
  db.exec(`CREATE TABLE IF NOT EXISTS executive_owner_intervention_alerts(
@@ -71,6 +75,6 @@ export class ExecutiveOwnerInterventionAlertService{
    // Suppress stale or unobserved alerts; never invent current status.
    return item&&interventionAlertKind(item)===r.kind?[{missionId:r.mission_id,kind:r.kind,title:item.title,deadline:item.deadline,firstSeenAt:r.first_seen_at,lastSeenAt:r.last_seen_at}]:[];
   }):[];
-  return {items,paused:!snapshot.missionLayerEnabled,truncated:snapshot.truncated||rows.length>500,limitations:["Alertas privados no painel do proprietário, sem entrega externa.","Um alerta ativo por intervenção e situação prioritária; resolução não comprova resultado.","Consulta limitada às vinculações observadas."]};
+  return {items,paused:!snapshot.missionLayerEnabled,truncated:snapshot.truncated||rows.length>500,limitations:["Alertas privados no painel do proprietário, sem entrega externa.","Um alerta ativo por intervenção e situação prioritária; resolução não comprova resultado.","Consulta limitada às vinculações observadas.","Recebimento pendente é informativo, sem prazo de ciência definido; alertas de revisão e vencimento têm prioridade. Não representa atraso do colaborador."]};
  }
 }

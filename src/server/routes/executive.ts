@@ -20,7 +20,23 @@ import { ExecutiveOwnerScheduleService } from "../ExecutiveOwnerScheduleService.
 
 import { ExecutiveOwnerDeliveryService } from "../ExecutiveOwnerDeliveryService.js";
 
+import { ExecutiveOwnerConversationService } from "../ExecutiveOwnerConversationService.js";
+
 const router = Router();
+// Confidential report queries are a separate, owner-only read path. Do not
+// expose this context to the generic advisor, WhatsApp or external LLMs.
+router.post("/owner-conversation",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerConversationService.answer(req.organizationId,actor,req.body?.question,req.body?.reportId));}
+ catch(e:unknown){
+  const code=e instanceof Error?e.message:"";
+  if(code==="OWNER_REQUIRED")return res.status(403).json({error:"Acesso exclusivo do proprietário ativo."});
+  if(code==="INVALID_QUESTION"||code==="INVALID_REPORT")return res.status(400).json({error:"Consulta inválida."});
+  return res.status(500).json({error:"Consulta executiva indisponível."});
+ }
+});
 router.get("/owner-delivery",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");
  const actor=req.user?.userId||req.user?.id;

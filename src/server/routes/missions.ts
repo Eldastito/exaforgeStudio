@@ -63,7 +63,7 @@ router.use("/:id", (req:AuthRequest,res,next):any=>{
   const hasLinks=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executive_owner_intervention_links'").get();
   const linked=hasLinks&&db.prepare("SELECT 1 FROM executive_owner_intervention_links WHERE organization_id=? AND mission_id=?").get(orgId,String(req.params.id));
   // Planning/readiness/next-step are read models, not authorization or execution.
-  const readOnly=["/plan","/readiness","/next-step"].includes(req.path.replace(/\\/$/,""))&&req.method==="POST";
+  const readOnly=["/plan","/readiness","/next-step"].includes(req.path.endsWith("/")?req.path.slice(0,-1):req.path)&&req.method==="POST";
   if(linked&&!readOnly)return res.status(403).json({error:"Intervenção executiva: use o fluxo de governança da Central Executiva."});
   return next();
  }catch{return res.status(500).json({error:"Não foi possível validar a governança da missão."});}

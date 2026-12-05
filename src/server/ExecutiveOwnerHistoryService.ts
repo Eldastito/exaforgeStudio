@@ -72,7 +72,7 @@ export class ExecutiveOwnerHistoryService {
     const entry=this.read(orgId,id);if(!entry)return null;
     const previous=db.prepare("SELECT id FROM executive_owner_history WHERE organization_id=? AND period_end<? AND expires_at>? ORDER BY period_end DESC LIMIT 1").get(orgId,entry.row.period_start,new Date().toISOString()) as {id:string}|undefined;
     const older=previous?this.read(orgId,previous.id):null;
-    return {...meta(entry.row),findings:entry.payload.findings,recurring:older?recurringFindings(entry.payload,older.payload):[],limitations:["Recorrência identifica achados registrados, não prova persistência nem resultado de intervenção.","Histórico imutável por semana; captura manual, sem retroatividade.","Expiração bloqueia acesso; purga física ainda não automatizada."]};
+    return {...meta(entry.row),findings:entry.payload.findings,recurring:older?recurringFindings(entry.payload,older.payload):[],limitations:["Recorrência identifica achados registrados, não prova persistência nem resultado de intervenção.","Histórico imutável por semana; captura manual ou agendada, sem retroatividade.","Expiração bloqueia acesso; purga física ainda não automatizada."]};
   }
   static async pdf(orgId:string,id:string):Promise<Buffer|null>{
     const entry=this.read(orgId,id);if(!entry)return null;

@@ -18,6 +18,25 @@ function ensure(){
 export class ExecutiveOwnerInterventionAlertService{
  /** Private owner-only ledger. Never emit to shared organization notification rooms,
   * WhatsApp, generic business signals or third-party models. */
+ // Round-robin over eligible organizations: bounded work per scheduler pass.
+ private static cursor="";
+ static pass(){
+  const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executive_owner_intervention_links'").get();
+  if(!exists)return {processed:0,failed:0};
+  const rows=db.prepare(`SELECT o.organization_id AS orgId,MIN(u.id) AS ownerId
+   FROM organization_settings o JOIN users u ON u.organization_id=o.organization_id
+   WHERE o.status='active' AND u.role='owner' AND u.global_status='active'
+   AND o.organization_id>? AND EXISTS(SELECT 1 FROM executive_owner_intervention_links l WHERE l.organization_id=o.organization_id)
+   GROUP BY o.organization_id ORDER BY o.organization_id LIMIT 20`).all(this.cursor) as {orgId:string;ownerId:string}[];
+  let processed=0,failed=0;
+  for(const row of rows){
+   this.cursor=row.orgId;
+   try{this.reconcile(row.orgId,row.ownerId);processed++;}
+   catch{failed++;}
+  }
+  if(rows.length<20)this.cursor="";
+  return {processed,failed};
+ }
  static reconcile(orgId:string,ownerId:string){
   const snapshot=G.monitoring(orgId,ownerId);
   ensure();

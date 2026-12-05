@@ -3,8 +3,8 @@ import {apiFetch,currentOrgId} from '@/src/lib/api';
 import {Button} from '@/src/components/ui/button';
 import type {ExecutiveOwnerInterventionAlertService as A} from '@/src/server/ExecutiveOwnerInterventionAlertService';
 type Snapshot=ReturnType<typeof A.list>;
-const labels:Record<string,string>={review_required:'Revisão necessária',overdue:'Prazo vencido',due_today:'Vence hoje',due_soon:'Vencimento próximo'};
-const order:Record<string,number>={review_required:0,overdue:1,due_today:2,due_soon:3};
+const labels:Record<string,string>={review_required:'Revisão necessária',overdue:'Prazo vencido',due_today:'Vence hoje',due_soon:'Vencimento próximo',receipt_pending:'Recebimento pendente'};
+const order:Record<string,number>={review_required:0,overdue:1,due_today:2,due_soon:3,receipt_pending:4};
 const endpoint='/api/executive/owner-interventions/alerts';
 const time=(s:string)=>new Date(s).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'});
 export function ExecutiveOwnerAlerts({orgId,allowed}:{orgId:string;allowed:()=>boolean}){
@@ -56,7 +56,7 @@ export function ExecutiveOwnerAlerts({orgId,allowed}:{orgId:string;allowed:()=>b
  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">{Object.entries(labels).map(([k,v])=><div className="rounded border border-zinc-700 p-2" key={k}><p className="text-xs text-zinc-400">{v}</p><p className="text-xl font-semibold">{data.items.filter(i=>i.kind===k).length}</p></div>)}</div>
  <label className="text-sm">Tipo de alerta<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">Todos</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  {!items.length&&<p className="text-sm text-zinc-400">{data.paused?'Monitoramento pausado.':'Nenhum alerta registrado corresponde ao filtro. Novas condições podem aguardar o próximo ciclo do agendador.'}</p>}
- {items.map(i=><article key={i.missionId+':'+i.kind} className="rounded-lg border border-zinc-700 p-3 space-y-1"><p className={i.kind==='overdue'||i.kind==='review_required'?'text-red-300 text-sm font-semibold':'text-amber-300 text-sm font-semibold'}>{labels[i.kind]||i.kind}</p><strong>{i.title}</strong>{i.deadline&&<p className="text-sm">Prazo: {i.deadline.split('-').reverse().join('/')}</p>}<p className="text-xs text-zinc-400">Detectado: {time(i.firstSeenAt)} · verificado: {time(i.lastSeenAt)}</p><p className="text-xs text-zinc-400">Consulte a missão no Monitoramento de Intervenções.</p></article>)}
+ {items.map(i=><article key={i.missionId+':'+i.kind} className="rounded-lg border border-zinc-700 p-3 space-y-1"><p className={i.kind==='overdue'||i.kind==='review_required'?'text-red-300 text-sm font-semibold':'text-amber-300 text-sm font-semibold'}>{labels[i.kind]||i.kind}</p><strong>{i.title}</strong>{i.deadline&&<p className="text-sm">Prazo: {i.deadline.split('-').reverse().join('/')}</p>}<p className="text-xs text-zinc-400">Detectado: {time(i.firstSeenAt)} · verificado: {time(i.lastSeenAt)}</p>{i.kind==='receipt_pending'&&<p className="text-xs text-zinc-400">Ciência ainda não registrada. Alerta informativo; não caracteriza atraso nem ausência de trabalho.</p>}<p className="text-xs text-zinc-400">Consulte a missão no Monitoramento de Intervenções.</p></article>)}
  <details className="text-xs text-zinc-400"><summary>Limitações</summary>{data.limitations.map((l,i)=><p key={i}>{l}</p>)}</details>
  </>}
  </section>;

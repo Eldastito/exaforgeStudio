@@ -124,7 +124,54 @@ async function main(){
   assert.throws(()=>Receipt.acknowledge(a,owner,id,{confirmReceipt:true}),/INTERVENTION_NOT_FOUND/);
   assert.throws(()=>Receipt.acknowledge(b,other,id,{confirmReceipt:true}),/INTERVENTION_NOT_FOUND/);
   assert.throws(()=>Receipt.acknowledge(a,other,id,{confirmReceipt:true}),/ACTIVE_USER_REQUIRED/);
+  // Exercise pending receipt before the first acknowledgement, without
+  // affecting the existing deadline alert fixture.
+  const futureDue=new Date(Date.parse(deadline+"T00:00:00Z")+3*86400000).toISOString().slice(0,10);
+  const setFixtureDue=(due:string)=>{
+   db.prepare("UPDATE executive_owner_intervention_approvals SET deadline=? WHERE organization_id=? AND mission_id=?").run(due,a,id);
+   M.update(a,id,{deadline:due},owner);
+  };
+  setFixtureDue(futureDue);
+  assert.equal(A.reconcile(a,owner).active,1);
+  const pending=A.list(a,owner).items[0];
+  assert.equal(pending.kind,"receipt_pending");
+  assert.equal(pending.missionId,id);
+  assert.equal(A.reconcile(a,owner).active,1);
+  assert.equal(A.list(a,owner).items.length,1);
+  assert.equal(A.list(a,owner).items[0].firstSeenAt,pending.firstSeenAt);
+  assert.equal(A.list(b,other).items.length,0);
+  assert.throws(()=>A.list(a,admin),/OWNER_REQUIRED/);
+  M.setEnabled(a,false);
+  assert.equal(A.reconcile(a,owner).paused,true);
+  assert.equal(A.list(a,owner).items.length,0);
+  M.setEnabled(a,true);
+  setFixtureDue(deadline);
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0].kind,"due_today");
+  setFixtureDue(futureDue);
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0].kind,"receipt_pending");
+  Stores.setForUser(a,admin,[shop],owner);
+  assert.equal(A.list(a,owner).items.length,0);
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0].kind,"review_required");
+  Stores.setForUser(a,admin,[],owner);
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0].kind,"receipt_pending");
+  M.setStatus(a,id,"cancelled",owner);
+  assert.equal(A.list(a,owner).items.length,0);
+  assert.equal(A.reconcile(a,owner).active,0);
+  M.setStatus(a,id,"ready",owner);
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0].kind,"receipt_pending");
   const receipt=Receipt.acknowledge(a,admin,id,{confirmReceipt:true,actorId:owner,organizationId:b,acknowledgedAt:"2000-01-01"});
+  // Acknowledgement suppresses stale alerts immediately and reconciliation
+  // persists resolution without changing the mission state.
+  assert.equal(A.list(a,owner).items.length,0);
+  assert.equal(A.reconcile(a,owner).active,0);
+  const pendingRow=db.prepare("SELECT resolved_at FROM executive_owner_intervention_alerts WHERE organization_id=? AND mission_id=? AND kind='receipt_pending'").get(a,id) as {resolved_at:string|null};
+  assert.ok(pendingRow.resolved_at);
+  setFixtureDue(deadline);
   assert.equal(receipt.created,true);
   assert.equal(receipt.missionId,id);
   assert.equal(receipt.assignedAt,result.approval.approved_at);

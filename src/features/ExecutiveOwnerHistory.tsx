@@ -54,7 +54,7 @@ export function ExecutiveOwnerHistory({orgId,allowed}:{orgId:string;allowed:()=>
   if(!valid())return null;
   return <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-3">
     <h4 className="font-semibold">Memória Executiva Empresarial</h4>
-    <p className="text-xs text-zinc-400">Captura manual da última semana completa e do panorama atual. Um registro por semana, sem sobrescrita. Acesso por 180 dias; exclusão física ainda não automatizada.</p>
+    <p className="text-xs text-zinc-400">Captura manual ou agendada da última semana completa e do panorama atual. Um registro por semana, sem sobrescrita. Acesso por 180 dias; exclusão física ainda não automatizada.</p>
     <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={capture}>Registrar semana atualizada</Button><Button variant="outline" disabled={busy} onClick={()=>run(()=>load())}>Atualizar histórico</Button></div>
     {message&&<p role="status" className="text-sm text-zinc-300">{message}</p>}
     {!loaded&&!message&&<p className="text-sm text-zinc-400">Consultando histórico...</p>}

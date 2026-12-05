@@ -74,6 +74,7 @@ export function Sidebar() {
              {canAccessModule('saude_negocio') && <NavItem icon={<HeartPulse />} label="Central de Saúde" active={viewMode === 'saude'} onClick={() => setViewMode('saude')} />}
              <NavItem icon={<Lightbulb />} label="Insights" active={viewMode === 'insights'} onClick={() => setViewMode('insights')} />
              {missionLayerEnabled && <NavItem icon={<Rocket />} label="Missões" active={viewMode === 'missoes'} onClick={() => setViewMode('missoes')} />}
+             {missionLayerEnabled && isModuleEnabled('diretor') && <NavItem icon={<ListChecks />} label="Minhas Intervenções" active={viewMode === 'minhas_intervencoes'} onClick={() => setViewMode('minhas_intervencoes')} />}
              <NavItem icon={<MessageSquare />} label="Atendimento" active={viewMode === 'kanban'} onClick={() => setViewMode('kanban')} />
              {mod('rie') && <NavItem icon={<Gauge />} label="Revenue Intelligence" active={viewMode === 'rie'} onClick={() => setViewMode('rie')} />}
              {mod('estudio') && <NavItem icon={<Wand2 />} label="Estúdio de Criação" active={viewMode === 'studio'} onClick={() => setViewMode('studio')} />}

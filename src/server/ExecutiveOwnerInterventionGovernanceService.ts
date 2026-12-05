@@ -33,6 +33,45 @@ export function validInterventionDeadline(value:unknown,today=localDate()){
 /** The approval ledger is separate from a mutable mission status. No command,
  * external notification, financial target or automatic execution is created. */
 export class ExecutiveOwnerInterventionGovernanceService{
+ /** Independent of current diagnostics; durable links are the source of membership.
+  * Calendar days in Sao Paulo; a due date is not proof of execution or outcome. */
+ static monitoring(orgId:string,actorId:string){
+  authorize(orgId,actorId);
+  ensure();
+  const today=localDate();
+  const enabled=MissionService.isEnabled(orgId);
+  const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executive_owner_intervention_links'").get();
+  type Link={mission_id:string;period_start:string;period_end:string;created_at:string;approved_by:string|null;approved_at:string|null;responsible_id:string|null;deadline:string|null;responsible_name:string|null;responsible_status:string|null};
+  const links=exists?db.prepare(`SELECT l.mission_id,l.period_start,l.period_end,l.created_at,
+    a.approved_by,a.approved_at,a.responsible_id,a.deadline,u.name AS responsible_name,u.global_status AS responsible_status
+    FROM executive_owner_intervention_links l
+    LEFT JOIN executive_owner_intervention_approvals a ON a.organization_id=l.organization_id AND a.mission_id=l.mission_id
+    LEFT JOIN users u ON u.organization_id=l.organization_id AND u.id=a.responsible_id
+    WHERE l.organization_id=?
+    ORDER BY l.created_at DESC,l.mission_id ASC LIMIT 501`).all(orgId) as Link[]:[];
+  const items=links.slice(0,500).map(l=>{
+   const m=MissionService.get(orgId,l.mission_id);
+   const approved=!!l.approved_at;
+   const consistent=approved&&!!m&&m.owner===l.responsible_id&&m.deadline===l.deadline&&m.autonomyLevel==="off";
+   const closed=!!m&&["achieved","failed","cancelled"].includes(m.status);
+   const due=approved&&validInterventionDeadline(l.deadline,"0001-01-01")?l.deadline:null;
+   const daysRemaining=due?Math.round((Date.parse(due+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86400000):null;
+   const needsReview=!m||(approved&&(!consistent||l.responsible_status!=="active"))||(!approved&&m.status!=="draft");
+   const dueState=!approved||closed||daysRemaining===null?"not_applicable":daysRemaining<0?"overdue":daysRemaining===0?"due_today":daysRemaining<=2?"due_soon":"within_deadline";
+   const state=needsReview?"review_required":closed?"closed_unverified":!approved?"awaiting_approval":m?.status==="ready"?"ready_for_human_planning":"approved_other_state";
+   return {missionId:l.mission_id,title:m?.title??"Missão indisponível",sourcePeriod:{start:l.period_start,end:l.period_end},linkedAt:l.created_at,
+    missionStatus:m?.status??"unavailable",humanStatus:m?.humanStatus??"Indisponível",approved,approvedAt:l.approved_at,
+    responsible:approved?{id:l.responsible_id,name:l.responsible_name,active:l.responsible_status==="active"}:null,
+    deadline:due,daysRemaining,dueState,state,needsReview,closed,approvalConsistent:consistent};
+  });
+  const counts={listed:items.length,awaitingApproval:items.filter(i=>i.state==="awaiting_approval").length,
+   approved:items.filter(i=>i.approved).length,readyForPlanning:items.filter(i=>i.state==="ready_for_human_planning").length,
+   overdue:items.filter(i=>i.dueState==="overdue").length,dueToday:items.filter(i=>i.dueState==="due_today").length,
+   dueSoon:items.filter(i=>i.dueState==="due_soon").length,needsReview:items.filter(i=>i.needsReview).length,
+   closedUnverified:items.filter(i=>i.closed).length};
+  return {today,generatedAt:new Date().toISOString(),missionLayerEnabled:enabled,items,counts,truncated:links.length>500,
+   limitations:["Leitura das últimas 500 vinculações; contagens apenas dos registros listados.","Prazo em dias corridos no fuso de São Paulo; vencimento próximo significa até dois dias.","Status e aprovação não comprovam início, conclusão ou impacto. Nenhum alerta externo é enviado por esta consulta.","Responsáveis inativos ou contratos divergentes exigem revisão humana."]};
+ }
  static responsibles(orgId:string,actorId:string){
   authorize(orgId,actorId);
   // Only fields needed for delegation. Never return phones, emails or credentials.

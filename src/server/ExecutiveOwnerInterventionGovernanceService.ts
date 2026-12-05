@@ -1,4 +1,5 @@
 import db from "./db.js";
+import {readInterventionReceipt} from "./ExecutiveInterventionReceiptRead.js";
 import { logAuthEvent } from "./auditLog.js";
 import { MissionService } from "./MissionService.js";
 import { MissionRuntimeService } from "./MissionRuntimeService.js";
@@ -65,7 +66,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
    return {missionId:l.mission_id,title:m?.title??"Missão indisponível",sourcePeriod:{start:l.period_start,end:l.period_end},linkedAt:l.created_at,
     missionStatus:m?.status??"unavailable",humanStatus:m?.humanStatus??"Indisponível",approved,approvedAt:l.approved_at,
     responsible:approved?{id:l.responsible_id,name:l.responsible_name,active:l.responsible_status==="active"}:null,
-    deadline:due,daysRemaining,dueState,state,needsReview,closed,approvalConsistent:consistent,scope,scopeAuthorized};
+    deadline:due,daysRemaining,dueState,state,needsReview,closed,approvalConsistent:consistent,scope,scopeAuthorized,acknowledgedAt:l.responsible_id&&l.approved_at?readInterventionReceipt(orgId,l.mission_id,l.responsible_id,l.approved_at):null};
   });
   const counts={listed:items.length,awaitingApproval:items.filter(i=>i.state==="awaiting_approval").length,
    approved:items.filter(i=>i.approved).length,readyForPlanning:items.filter(i=>i.state==="ready_for_human_planning").length,
@@ -130,6 +131,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
   return {mission,approval:approved??null,approvalConsistent:consistent,
    responsibleActive:approved?activeResponsible(orgId,approved.responsible_id):null,
    scope:Scope.read(orgId,missionId),scopeAuthorized:approved?Scope.eligible(orgId,approved.responsible_id,Scope.read(orgId,missionId)):null,
+   acknowledgedAt:approved?readInterventionReceipt(orgId,missionId,approved.responsible_id,approved.approved_at):null,
    runtime:MissionRuntimeService.runtime(orgId,missionId),
    limitations:["A aprovação autoriza o planejamento humano, não comandos automáticos.","Estado da missão não comprova execução ou impacto.","Alterações posteriores de responsável, prazo ou autonomia exigem revisão da aprovação."]};
  }

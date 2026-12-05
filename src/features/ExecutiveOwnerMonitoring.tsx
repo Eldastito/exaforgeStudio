@@ -17,6 +17,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  const [due,setDue]=useState('all');
  const [person,setPerson]=useState('all');
  const [scopeFilter,setScopeFilter]=useState('all');
+ const [receiptFilter,setReceiptFilter]=useState('all');
  const [expanded,setExpanded]=useState<string|null>(null);
  const valid=()=>currentOrgId()===orgId&&allowed();
  async function load(signal?:AbortSignal){
@@ -29,7 +30,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  }
  useEffect(()=>{
   const c=new AbortController();
-  setSnapshot(null);setError('');setExpanded(null);setState('all');setDue('all');setPerson('all');setScopeFilter('all');
+  setSnapshot(null);setError('');setExpanded(null);setState('all');setDue('all');setPerson('all');setScopeFilter('all');setReceiptFilter('all');
   load(c.signal).catch(()=>{if(valid()&&!c.signal.aborted)setError('Monitoramento indisponível.');});
   return()=>c.abort();
  },[orgId]);
@@ -46,7 +47,9 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  const scopeKey=(i:Item)=>i.scope?.kind==='store'?'store:'+i.scope.storeId:i.scope?.kind==='network'?'network':'unknown';
  const scopeName=(i:Item)=>i.scope?.kind==='store'?(i.scope.storeName||'Unidade indisponível')+(i.scope.storeActive?'':' (inativa)'):i.scope?.kind==='network'?'Rede':'Escopo não comprovado';
  for(const i of snapshot?.items??[])scopes.set(scopeKey(i),scopeName(i));
- const filtered=(snapshot?.items??[]).filter(i=>(scopeFilter==='all'||scopeKey(i)===scopeFilter)&&(state==='all'||i.state===state)&&(due==='all'||i.dueState===due)&&(person==='all'||(person==='unassigned'?!i.responsible:i.responsible?.id===person)));
+ const receiptState=(i:Item)=>!i.approved?'not_applicable':i.acknowledgedAt?'confirmed':i.closed?'closed_without_receipt':i.needsReview?'review_required':'pending';
+ const receiptCounts={confirmed:(snapshot?.items??[]).filter(i=>receiptState(i)==='confirmed').length,pending:(snapshot?.items??[]).filter(i=>receiptState(i)==='pending').length,review:(snapshot?.items??[]).filter(i=>receiptState(i)==='review_required').length,closed:(snapshot?.items??[]).filter(i=>receiptState(i)==='closed_without_receipt').length};
+ const filtered=(snapshot?.items??[]).filter(i=>(receiptFilter==='all'||receiptState(i)===receiptFilter)&&(scopeFilter==='all'||scopeKey(i)===scopeFilter)&&(state==='all'||i.state===state)&&(due==='all'||i.dueState===due)&&(person==='all'||(person==='unassigned'?!i.responsible:i.responsible?.id===person)));
  const priority=(i:Item)=>i.needsReview?0:i.dueState==='overdue'?1:i.dueState==='due_today'?2:i.dueState==='due_soon'?3:i.closed?5:4;
  filtered.sort((a,b)=>priority(a)-priority(b)||(a.daysRemaining??Infinity)-(b.daysRemaining??Infinity)||a.missionId.localeCompare(b.missionId));
  return <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-3">
@@ -62,12 +65,16 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  {([['Vinculações',snapshot.counts.listed],['Aguardando aprovação',snapshot.counts.awaitingApproval],['Aprovadas',snapshot.counts.approved],['Prontas para planejamento',snapshot.counts.readyForPlanning],['Atrasadas',snapshot.counts.overdue],['Vencem hoje',snapshot.counts.dueToday],['Vencem em até 2 dias',snapshot.counts.dueSoon],['Exigem revisão',snapshot.counts.needsReview],['Encerradas sem comprovação',snapshot.counts.closedUnverified]] as [string,number][]).map(([label,n])=><div key={label} className="rounded border border-zinc-700 p-2"><p className="text-xs text-zinc-400">{label}</p><p className="text-xl font-semibold">{n}</p></div>)}
  </div>
  <p className="text-xs text-zinc-400">Contagens dos registros listados; categorias podem se sobrepor.</p>
+ <h5 className="text-sm font-semibold">Ciência das atribuições</h5>
+ <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">{([['Recebimentos confirmados',receiptCounts.confirmed],['Aguardando confirmação',receiptCounts.pending],['Sem confirmação — revisar',receiptCounts.review],['Encerradas sem confirmação',receiptCounts.closed]] as [string,number][]).map(([label,n])=><div key={label} className="rounded border border-zinc-700 p-2"><p className="text-xs text-zinc-400">{label}</p><p className="text-xl font-semibold">{n}</p></div>)}</div>
+ <p className="text-xs text-zinc-400">Contagens das atribuições aprovadas listadas. Confirmações históricas não restabelecem permissões revogadas e não comprovam execução.</p>
  <div className="grid gap-2 md:grid-cols-4">
  <label className="text-sm">Situação<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={state} onChange={e=>setState(e.target.value)}><option value="all">Todas</option>{Object.entries(stateLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label className="text-sm">Prazo<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={due} onChange={e=>setDue(e.target.value)}><option value="all">Todos</option>{Object.entries(dueLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label className="text-sm">Responsável<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={person} onChange={e=>setPerson(e.target.value)}><option value="all">Todos</option><option value="unassigned">Sem responsável</option>{Array.from(people.entries()).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label className="text-sm">Unidade / escopo<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={scopeFilter} onChange={e=>setScopeFilter(e.target.value)}><option value="all">Todos</option>{Array.from(scopes.entries()).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  </div>
+ <label className="block text-sm">Recebimento<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={receiptFilter} onChange={e=>setReceiptFilter(e.target.value)}><option value="all">Todos</option><option value="confirmed">Confirmados</option><option value="pending">Aguardando confirmação</option><option value="review_required">Sem confirmação — revisar autorização ou contrato</option><option value="closed_without_receipt">Encerradas sem confirmação</option><option value="not_applicable">Sem aprovação</option></select></label>
  <p className="text-xs text-zinc-400">{filtered.length} de {snapshot.items.length} vinculações</p>
  {!filtered.length&&<p className="text-sm text-zinc-400">Nenhum registro corresponde aos filtros.</p>}
  {filtered.map(i=><article key={i.missionId} className="rounded-lg border border-zinc-700 p-3 space-y-1">
@@ -77,6 +84,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  {i.approved&&!i.scopeAuthorized&&<p role="alert" className="text-xs text-amber-300">Autorização de escopo não comprovada.</p>}
  <p className="text-sm">Responsável: {i.responsible?.name|| (i.responsible?'Usuário indisponível':'Não atribuído')}{i.responsible&&!i.responsible.active?' (inativo)':''}</p>
  <p className={i.dueState==='overdue'?'text-red-300 text-sm':i.dueState==='due_today'||i.dueState==='due_soon'?'text-amber-300 text-sm':'text-sm'}>{dueLabels[i.dueState]||i.dueState}{i.deadline?' · '+fmt(i.deadline):''}{i.dueState!=='not_applicable'&&i.daysRemaining!==null?' · '+(i.daysRemaining<0?Math.abs(i.daysRemaining)+' dia(s) de atraso':i.daysRemaining+' dia(s) restantes'):''}</p>
+ {i.approved&&<p className={i.acknowledgedAt?'text-sm text-emerald-300':'text-sm text-zinc-400'}>{i.acknowledgedAt?'Ciência registrada em '+new Date(i.acknowledgedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):i.closed?'Encerrada sem confirmação registrada':i.needsReview?'Sem confirmação — verificar autorização ou contrato':'Aguardando confirmação de recebimento'}</p>}
  {i.needsReview&&<p className="text-sm text-amber-300">Verifique o contrato, a aprovação ou a disponibilidade do responsável.</p>}
  {i.missionStatus!=='unavailable'&&<Button size="sm" variant="outline" onClick={()=>setExpanded(expanded===i.missionId?null:i.missionId)}>{expanded===i.missionId?'Fechar governança':'Consultar governança'}</Button>}
  {expanded===i.missionId&&<div key={i.missionId}><ExecutiveOwnerApproval orgId={orgId} missionId={i.missionId} allowed={allowed} onApproved={()=>{void refresh();}}/></div>}

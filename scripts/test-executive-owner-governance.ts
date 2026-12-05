@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {randomUUID} from "node:crypto";
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),"zf-owner-governance-"));
+process.env.DATA_DIR=dir;
+process.env.NODE_ENV="production";
+process.env.JWT_SECRET="test-owner-governance-secret-123456";
+async function main(){
+ const db=(await import("../src/server/db.js")).default;
+ const {ExecutiveOwnerInterventionGovernanceService:G,validInterventionDeadline}=await import("../src/server/ExecutiveOwnerInterventionGovernanceService.js");
+ const {ExecutiveOwnerInterventionService:I}=await import("../src/server/ExecutiveOwnerInterventionService.js");
+ const {ExecutiveOwnerReportService:R}=await import("../src/server/ExecutiveOwnerReportService.js");
+ const {MissionService:M}=await import("../src/server/MissionService.js");
+ const a=randomUUID(),b=randomUUID(),owner=randomUUID(),other=randomUUID(),admin=randomUUID(),inactive=randomUUID();
+ for(const org of [a,b])db.prepare("INSERT INTO organization_settings(id,organization_id,business_name,status) VALUES(?,?,?,?)").run(randomUUID(),org,"Fixture","active");
+ for(const [id,org,role,status] of [[owner,a,"owner","active"],[other,b,"owner","active"],[admin,a,"admin","active"],[inactive,a,"admin","blocked"]])db.prepare("INSERT INTO users(id,organization_id,role,global_status) VALUES(?,?,?,?)").run(id,org,role,status);
+ M.setEnabled(a,true);M.setEnabled(b,true);
+ const old=R.read;
+ R.read=(org)=>({generatedAt:new Date().toISOString(),retailWeekly:{periods:{current:{start:"2026-11-23",end:"2026-11-29"}},stores:[]},stockEvidence:{stores:[]},diagnosis:{findings:org===a?[{code:"seller_identity_review",storeId:null,priority:"P1",observation:"Pendência observada",hypothesis:null,evidence:[{source:"sellerEvidence",metric:"reviewRows",value:5,window:"2026-11-23 a 2026-11-29"}],action:"Conferir atribuição de vendas.",responsibleRole:"Gestão comercial",suggestedDays:2,successCriterion:"Revisão documentada",status:"proposed"}]:[]}} as unknown as ReturnType<typeof R.read>);
+ try{
+  const p=I.list(a,owner).items[0];
+  const id=I.createDraft(a,owner,{findingKey:p.findingKey,evidenceDigest:p.evidenceDigest,confirmSharedDraft:true}).mission!.missionId;
+  const picker=G.responsibles(a,owner);
+  assert.deepEqual(picker.items.map(x=>x.id).sort(),[owner,admin].sort());
+  for(const person of picker.items)assert.deepEqual(Object.keys(person).sort(),["id","name","role"]);
+  const deadline=picker.today;
+  assert.equal(validInterventionDeadline("2026-02-30","2026-02-01"),false);
+  assert.equal(validInterventionDeadline("2026-02-01","2026-02-02"),false);
+  assert.equal(validInterventionDeadline("2028-02-29","2028-02-28"),true);
+  const request={responsibleId:admin,deadline,confirmApproval:true};
+  assert.equal(G.detail(a,owner,id)?.approval,null);
+  assert.throws(()=>G.responsibles(a,admin),/OWNER_REQUIRED/);
+  assert.throws(()=>G.approve(a,admin,id,request),/OWNER_REQUIRED/);
+  assert.throws(()=>G.approve(a,other,id,request),/OWNER_REQUIRED/);
+  assert.throws(()=>G.detail(a,other,id),/OWNER_REQUIRED/);
+  assert.equal(G.detail(b,other,id),null);
+  assert.throws(()=>G.approve(b,other,id,{...request,responsibleId:other}),/MISSION_NOT_FOUND/);
+  assert.throws(()=>G.approve(a,owner,id,{...request,responsibleId:other}),/INVALID_RESPONSIBLE/);
+  assert.throws(()=>G.approve(a,owner,id,{...request,responsibleId:inactive}),/INVALID_RESPONSIBLE/);
+  assert.throws(()=>G.approve(a,owner,id,{...request,confirmApproval:false}),/INVALID_APPROVAL/);
+  assert.throws(()=>G.approve(a,owner,id,{...request,deadline:"2026-02-30"}),/INVALID_APPROVAL/);
+  M.setEnabled(a,false);
+  assert.throws(()=>G.approve(a,owner,id,request),/MISSION_LAYER_DISABLED/);
+  M.setEnabled(a,true);
+  const normal=M.create(a,{title:"Missão convencional"},owner);
+  assert.throws(()=>G.approve(a,owner,normal.id,request),/MISSION_NOT_FOUND/);
+  assert.equal(M.get(a,id)?.status,"draft");
+  const result=G.approve(a,owner,id,request);
+  assert.equal(result.created,true);
+  assert.equal(result.mission.status,"ready");
+  assert.equal(result.mission.owner,admin);
+  assert.equal(result.mission.deadline,deadline);
+  assert.equal(result.mission.autonomyLevel,"off");
+  assert.equal(result.approval.approved_by,owner);
+  assert.equal(result.approval.responsible_id,admin);
+  assert.ok(result.approval.approved_at);
+  assert.equal(G.detail(a,owner,id)?.approvalConsistent,true);
+  assert.equal(G.detail(a,owner,id)?.runtime.actions.length,0);
+  assert.equal(G.approve(a,owner,id,request).created,false);
+  assert.throws(()=>G.approve(a,owner,id,{...request,responsibleId:owner}),/ALREADY_APPROVED/);
+  const count=db.prepare("SELECT count(*) AS n FROM executive_owner_intervention_approvals WHERE organization_id=? AND mission_id=?").get(a,id) as {n:number};
+  assert.equal(count.n,1);
+  db.prepare("UPDATE users SET global_status='blocked' WHERE id=?").run(admin);
+  assert.equal(G.detail(a,owner,id)?.responsibleActive,false);
+  // Internal mutation is not an HTTP authorization: report inconsistency rather
+  // than treating a modified contract as a new owner approval.
+  M.update(a,id,{owner},owner);
+  assert.equal(G.detail(a,owner,id)?.approvalConsistent,false);
+  db.prepare("UPDATE users SET global_status='blocked' WHERE id=?").run(owner);
+  assert.throws(()=>G.detail(a,owner,id),/OWNER_REQUIRED/);
+  assert.throws(()=>G.approve(a,owner,id,request),/OWNER_REQUIRED/);
+ }finally{R.read=old;}
+ console.log("executive-owner-governance: authorization, isolation, dates, responsible status, approval ledger, idempotency and consistency passed");
+}
+main().then(()=>{fs.rmSync(dir,{recursive:true,force:true});process.exit(0)}).catch(e=>{console.error(e);try{fs.rmSync(dir,{recursive:true,force:true})}catch{}process.exit(1)});

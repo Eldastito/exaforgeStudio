@@ -60,8 +60,9 @@ export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{org
  <p>Aprovada em {new Date(approval.approved_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</p>
  <p>Responsável: {people.assigned?.id===approval.responsible_id?(people.assigned.name||'Usuário sem nome'):'Usuário indisponível'}</p>
  <p>Prazo: {approval.deadline.split('-').reverse().join('/')}</p>
+ <p className={detail.acknowledgedAt?'text-emerald-300':'text-zinc-400'}>{detail.acknowledgedAt?'Ciência registrada em '+new Date(detail.acknowledgedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Sem confirmação de recebimento registrada'}</p>
  {(!detail.approvalConsistent||!detail.responsibleActive||!detail.scopeAuthorized)&&<p role="alert" className="text-amber-300">Aprovação exige revisão: responsável inativo, escopo não autorizado ou contrato divergente.</p>}
- <p className="text-xs text-zinc-400">A aprovação não comprova execução ou resultado.</p>
+ <p className="text-xs text-zinc-400">A aprovação e a ciência do responsável não comprovam execução ou resultado.</p>
  </div>:detail.mission.status==='draft'&&detail.mission.autonomyLevel==='off'&&people.missionLayerEnabled?<div className="space-y-2">
  <p className="text-xs text-zinc-400">Somente responsáveis elegíveis para este escopo são exibidos. A delegação não envia notificações nem concede acesso adicional.</p>
  {people.items.length===0&&<p role="alert" className="text-sm text-amber-300">Nenhum responsável elegível. Confira as lotações, a unidade e o escopo de origem antes de aprovar.</p>}

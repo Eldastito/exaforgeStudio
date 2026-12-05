@@ -1,4 +1,5 @@
 import db from "./db.js";
+import {readInterventionReceipt} from "./ExecutiveInterventionReceiptRead.js";
 import {MissionService} from "./MissionService.js";
 import {ExecutiveInterventionScopeService as Scope} from "./ExecutiveInterventionScopeService.js";
 import {validInterventionDeadline} from "./ExecutiveOwnerInterventionGovernanceService.js";
@@ -19,7 +20,7 @@ function project(orgId:string,actorId:string,a:Assignment){
  if(!Scope.eligible(orgId,actorId,scope))return null;
  // Deliberate allowlist. Never return report data, evidence digest, financial
  // metrics, other users, approval actor, confidence or internal runtime state.
- return {missionId:m.id,title:m.title,description:m.description,successCriterion:m.desiredState,deadline:a.deadline,assignedAt:a.approved_at,
+ return {missionId:m.id,title:m.title,description:m.description,successCriterion:m.desiredState,deadline:a.deadline,assignedAt:a.approved_at,acknowledgedAt:readInterventionReceipt(orgId,m.id,actorId,a.approved_at),
   scope:{kind:scope.kind,storeName:scope.storeName},missionStatus:m.status,humanStatus:m.humanStatus,
   closed:["achieved","failed","cancelled"].includes(m.status)};
 }

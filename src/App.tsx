@@ -21,6 +21,7 @@ import { BeautyView } from '@/src/features/BeautyView';
 import BeautyTvPanel from '@/src/features/BeautyTvPanel';
 import BeautyQueuePanel from '@/src/features/BeautyQueuePanel';
 import { TasksView } from '@/src/features/TasksView';
+import { MyInterventionsView } from '@/src/features/MyInterventionsView';
 import { ProspectView } from '@/src/features/ProspectView';
 import { RadarB2BView } from '@/src/features/RadarB2BView';
 import { ClinicAgendaView } from '@/src/features/ClinicAgendaView';
@@ -280,6 +281,7 @@ export default function App() {
       vision: 'vms', radar: 'radar', clinica: 'clinica', escola: 'escola', advocacia: 'advocacia', prospect: 'prospect', radar_b2b: 'prospect',
       retailops: 'retail', retailfloor: 'retail_floor', comigo: 'copiloto',
     };
+    if (enabledModules !== null && viewMode === 'minhas_intervencoes' && !isModuleEnabled('diretor')) { setViewMode('saude'); return; }
     const mod = map[viewMode];
     // Só redireciona DEPOIS que a config da org carregou (enabledModules != null),
     // para não ricochetear para o Atendimento durante o carregamento inicial.
@@ -514,6 +516,7 @@ export default function App() {
              {viewMode === 'studio' && 'Estúdio de Criação'}
              {viewMode === 'beauty' && 'Beauty AI — Consulta Visual'}
              {viewMode === 'tarefas' && 'Tarefas'}
+              {viewMode === 'minhas_intervencoes' && 'Minhas Intervenções'}
              {viewMode === 'prospect' && 'Prospect AI'}
              {viewMode === 'radar_b2b' && 'Radar B2B'}
              {viewMode === 'clinica' && 'Agenda Clínica'}
@@ -652,6 +655,7 @@ export default function App() {
           {viewMode === 'studio' && <StudioView />}
           {viewMode === 'beauty' && <BeautyView />}
           {viewMode === 'tarefas' && <TasksView />}
+           {viewMode === 'minhas_intervencoes' && <div className="flex-1 min-w-0 overflow-y-auto"><MyInterventionsView /></div>}
           {viewMode === 'prospect' && <ProspectView />}
           {viewMode === 'radar_b2b' && <RadarB2BView />}
           {viewMode === 'clinica' && <ClinicAgendaView />}

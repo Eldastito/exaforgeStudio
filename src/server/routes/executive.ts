@@ -18,7 +18,21 @@ import { ExecutiveOwnerHistoryService } from "../ExecutiveOwnerHistoryService.js
 
 import { ExecutiveOwnerScheduleService } from "../ExecutiveOwnerScheduleService.js";
 
+import { ExecutiveOwnerDeliveryService } from "../ExecutiveOwnerDeliveryService.js";
+
 const router = Router();
+router.get("/owner-delivery",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||!actor)return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerDeliveryService.get(req.organizationId,actor));}catch{return res.status(500).json({error:"Configuração de recebimento indisponível."});}
+});
+router.put("/owner-delivery",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||!actor)return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerDeliveryService.save(req.organizationId,actor,req.body));}catch{return res.status(400).json({error:"Não foi possível salvar. Confira o telefone, a autorização e o canal de gestão."});}
+});
 router.get("/owner-schedule",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");
  if(!req.organizationId)return res.status(401).json({error:"Unauthorized"});

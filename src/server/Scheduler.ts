@@ -112,6 +112,13 @@ export class Scheduler {
       ExecutiveOwnerScheduleService.pass();
     } catch (e) { console.error('[Scheduler] captura executiva falhou', e); }
 
+    // Explicitly opted-in owner notices only; never attach confidential PDF.
+    // Separate failure boundary from capture and other scheduled tasks.
+    try {
+      const { ExecutiveOwnerDeliveryService } = await import("./ExecutiveOwnerDeliveryService.js");
+      await ExecutiveOwnerDeliveryService.pass();
+    } catch { console.error('[Scheduler] notificação executiva falhou'); }
+
     // ADR-154 F8.7 — rede de segurança dos Protocolos: dispara ativações
     // vencidas cujo timer local morreu num restart (claim atômico impede
     // ligação dupla quando timer e passe correm juntos).

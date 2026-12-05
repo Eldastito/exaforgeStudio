@@ -5,6 +5,7 @@
  * não existe pro tenant. A rota valida FORMA; o invariante vive no MissionService.
  */
 import { Router } from "express";
+import db from "../db.js";
 import { AuthRequest, requireRole } from "../middleware/auth.js";
 import { MissionService } from "../MissionService.js";
 import { MissionIntentService } from "../MissionIntentService.js";
@@ -48,6 +49,25 @@ router.get("/pilot-readiness", requireRole("owner", "admin"), (req: AuthRequest,
 });
 
 router.use(requireRole("owner", "admin"), requireMissionLayer);
+
+// Executive interventions are manual-only and follow the private owner approval
+// workflow. Keep generic mission reads available, but never use generic mutations
+// to bypass its authorization or manufacture evidence of completion.
+router.use("/:id", (req:AuthRequest,res,next):any=>{
+ if(!["POST","PUT","PATCH","DELETE"].includes(req.method))return next();
+ // These static endpoints share the same path prefix and are not mission IDs.
+ if(["intent","proactive","metrics"].includes(String(req.params.id)))return next();
+ const orgId=req.organizationId;
+ if(!orgId)return res.status(401).json({error:"Unauthorized"});
+ try{
+  const hasLinks=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executive_owner_intervention_links'").get();
+  const linked=hasLinks&&db.prepare("SELECT 1 FROM executive_owner_intervention_links WHERE organization_id=? AND mission_id=?").get(orgId,String(req.params.id));
+  // Planning/readiness/next-step are read models, not authorization or execution.
+  const readOnly=["/plan","/readiness","/next-step"].includes(req.path.replace(/\\/$/,""))&&req.method==="POST";
+  if(linked&&!readOnly)return res.status(403).json({error:"Intervenção executiva: use o fluxo de governança da Central Executiva."});
+  return next();
+ }catch{return res.status(500).json({error:"Não foi possível validar a governança da missão."});}
+});
 
 /** Lista as missões (opcional ?status=). */
 router.get("/", (req: AuthRequest, res): any => {

@@ -112,7 +112,7 @@ async function main(){
   assert.equal(assigned.deadline,deadline);
   assert.equal(assigned.scope.kind,"network");
   assert.equal(assigned.successCriterion,"Revisão documentada");
-  assert.deepEqual(Object.keys(assigned).sort(),["assignedAt","closed","deadline","description","humanStatus","missionId","missionStatus","scope","successCriterion","title"].sort());
+  assert.deepEqual(Object.keys(assigned).sort(),["acknowledgedAt","assignedAt","closed","deadline","description","humanStatus","missionId","missionStatus","scope","successCriterion","title"].sort());
   assert.deepEqual(Assigned.list(a,admin).items,[assigned]);
   assert.equal(Assigned.detail(a,owner,id),null);
   assert.equal(Assigned.list(a,owner).items.length,0);

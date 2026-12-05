@@ -2,6 +2,7 @@ import db from "./db.js";
 import { logAuthEvent } from "./auditLog.js";
 import { MissionService } from "./MissionService.js";
 import { MissionRuntimeService } from "./MissionRuntimeService.js";
+import {ExecutiveInterventionScopeService as Scope} from "./ExecutiveInterventionScopeService.js";
 
 function authorize(orgId:string,actorId:string){
  if(!orgId||!actorId||!db.prepare("SELECT 1 FROM users u JOIN organization_settings o ON o.organization_id=u.organization_id WHERE u.id=? AND u.organization_id=? AND u.role='owner' AND u.global_status='active' AND o.status='active'").get(actorId,orgId))throw new Error("OWNER_REQUIRED");
@@ -56,13 +57,15 @@ export class ExecutiveOwnerInterventionGovernanceService{
    const closed=!!m&&["achieved","failed","cancelled"].includes(m.status);
    const due=approved&&validInterventionDeadline(l.deadline,"0001-01-01")?l.deadline:null;
    const daysRemaining=due?Math.round((Date.parse(due+"T00:00:00Z")-Date.parse(today+"T00:00:00Z"))/86400000):null;
-   const needsReview=!m||(approved&&(!consistent||l.responsible_status!=="active"))||(!approved&&m.status!=="draft");
+   const scope=Scope.read(orgId,l.mission_id);
+   const scopeAuthorized=approved&&!!l.responsible_id&&Scope.eligible(orgId,l.responsible_id,scope);
+   const needsReview=!m||(approved&&(!consistent||!scopeAuthorized||l.responsible_status!=="active"))||(!approved&&m.status!=="draft");
    const dueState=!approved||closed||daysRemaining===null?"not_applicable":daysRemaining<0?"overdue":daysRemaining===0?"due_today":daysRemaining<=2?"due_soon":"within_deadline";
    const state=needsReview?"review_required":closed?"closed_unverified":!approved?"awaiting_approval":m?.status==="ready"?"ready_for_human_planning":"approved_other_state";
    return {missionId:l.mission_id,title:m?.title??"Missão indisponível",sourcePeriod:{start:l.period_start,end:l.period_end},linkedAt:l.created_at,
     missionStatus:m?.status??"unavailable",humanStatus:m?.humanStatus??"Indisponível",approved,approvedAt:l.approved_at,
     responsible:approved?{id:l.responsible_id,name:l.responsible_name,active:l.responsible_status==="active"}:null,
-    deadline:due,daysRemaining,dueState,state,needsReview,closed,approvalConsistent:consistent};
+    deadline:due,daysRemaining,dueState,state,needsReview,closed,approvalConsistent:consistent,scope,scopeAuthorized};
   });
   const counts={listed:items.length,awaitingApproval:items.filter(i=>i.state==="awaiting_approval").length,
    approved:items.filter(i=>i.approved).length,readyForPlanning:items.filter(i=>i.state==="ready_for_human_planning").length,
@@ -98,6 +101,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
    }
    if(mission.status!=="draft"||mission.autonomyLevel!=="off")throw new Error("INVALID_MISSION_STATE");
    if(!activeResponsible(orgId,responsibleId))throw new Error("INVALID_RESPONSIBLE");
+   if(!Scope.eligible(orgId,responsibleId,Scope.read(orgId,missionId)))throw new Error("INVALID_RESPONSIBLE");
    const now=new Date().toISOString();
    db.prepare("INSERT INTO executive_owner_intervention_approvals(organization_id,mission_id,approved_by,approved_at,responsible_id,deadline) VALUES(?,?,?,?,?,?)").run(orgId,missionId,actorId,now,responsibleId,deadline);
    MissionService.update(orgId,missionId,{owner:responsibleId,deadline},actorId);
@@ -115,6 +119,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
   const consistent=!!approved&&mission.owner===approved.responsible_id&&mission.deadline===approved.deadline&&mission.autonomyLevel==="off";
   return {mission,approval:approved??null,approvalConsistent:consistent,
    responsibleActive:approved?activeResponsible(orgId,approved.responsible_id):null,
+   scope:Scope.read(orgId,missionId),scopeAuthorized:approved?Scope.eligible(orgId,approved.responsible_id,Scope.read(orgId,missionId)):null,
    runtime:MissionRuntimeService.runtime(orgId,missionId),
    limitations:["A aprovação autoriza o planejamento humano, não comandos automáticos.","Estado da missão não comprova execução ou impacto.","Alterações posteriores de responsável, prazo ou autonomia exigem revisão da aprovação."]};
  }

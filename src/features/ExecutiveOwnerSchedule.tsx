@@ -41,7 +41,7 @@ export function ExecutiveOwnerSchedule({orgId,allowed}:{orgId:string;allowed:()=
  const inputCls='mt-1 block rounded border border-zinc-700 bg-zinc-950 p-2 text-zinc-100';
  return <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-3">
   <h4 className="font-semibold">Agendamento inteligente</h4>
-  <p className="text-xs text-zinc-400">Geração semanal e arquivo privado da rede completa, inclusive sem achados. Não envia mensagens pelo WhatsApp nesta versão.</p>
+  <p className="text-xs text-zinc-400">Geração semanal e arquivo privado da rede completa, inclusive sem achados. O recebimento de avisos pelo WhatsApp exige autorização separada.</p>
   {!draft&&<p className="text-sm text-zinc-400">{message?'Configuração indisponível.':'Consultando configuração...'}</p>}
   {draft&&saved&&<>
    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.enabled} disabled={busy} onChange={e=>setDraft({...draft,enabled:e.target.checked})}/>Ativar relatório semanal automático</label>

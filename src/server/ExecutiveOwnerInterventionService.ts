@@ -18,6 +18,14 @@ function ensure(){
   PRIMARY KEY(organization_id,period_start,period_end,finding_key));
  CREATE INDEX IF NOT EXISTS idx_exec_owner_intervention_links_mission ON executive_owner_intervention_links(organization_id,mission_id);
  CREATE INDEX IF NOT EXISTS idx_exec_owner_intervention_links_finding ON executive_owner_intervention_links(organization_id,finding_key);`);
+ // Legacy links deliberately remain unknown; NULL does not imply network scope.
+ db.exec(`CREATE TABLE IF NOT EXISTS executive_owner_intervention_scopes (
+ organization_id TEXT NOT NULL, mission_id TEXT NOT NULL,
+ scope_kind TEXT NOT NULL CHECK(scope_kind IN ('network','store')),
+ store_id TEXT, recorded_at TEXT NOT NULL,
+ PRIMARY KEY(organization_id,mission_id),
+ CHECK((scope_kind='network' AND store_id IS NULL) OR (scope_kind='store' AND store_id IS NOT NULL)));`);
+
 }
 const digest=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export function interventionFindingKey(f:Pick<Finding,"code"|"storeId">){return digest([f.code,f.storeId]);}
@@ -96,6 +104,8 @@ export class ExecutiveOwnerInterventionService{
     deadline:null,owner:null,autonomyLevel:"off",source:"system_proposed",confidence:null
    },actorId);
    db.prepare("INSERT INTO executive_owner_intervention_links(organization_id,period_start,period_end,finding_key,evidence_digest,mission_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)").run(orgId,p.period.start,p.period.end,key,token,mission.id,actorId,new Date().toISOString());
+   // Store scope only from fresh server evidence, never from request input.
+   db.prepare("INSERT INTO executive_owner_intervention_scopes(organization_id,mission_id,scope_kind,store_id,recorded_at) VALUES(?,?,?,?,?)").run(orgId,mission.id,f.storeId?"store":"network",f.storeId??null,new Date().toISOString());
    logAuthEvent(orgId,actorId,mission.id,"EXECUTIVE_OWNER_MISSION_DRAFT_CREATED",{findingCode:f.code,period:p.period});
    return {created:true,mission:{missionId:mission.id,status:mission.status,humanStatus:mission.humanStatus,sourcePeriod:p.period}};
   })();

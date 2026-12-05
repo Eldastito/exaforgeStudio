@@ -33,6 +33,12 @@ export function validInterventionDeadline(value:unknown,today=localDate()){
 /** The approval ledger is separate from a mutable mission status. No command,
  * external notification, financial target or automatic execution is created. */
 export class ExecutiveOwnerInterventionGovernanceService{
+ static responsibles(orgId:string,actorId:string){
+  authorize(orgId,actorId);
+  // Only fields needed for delegation. Never return phones, emails or credentials.
+  const items=db.prepare("SELECT id,name,role FROM users WHERE organization_id=? AND global_status='active' ORDER BY name,id LIMIT 501").all(orgId) as {id:string;name:string|null;role:string}[];
+  return {items:items.slice(0,500),truncated:items.length>500,today:localDate(),missionLayerEnabled:MissionService.isEnabled(orgId)};
+ }
  static approve(orgId:string,actorId:string,missionId:string,input:unknown){
   authorize(orgId,actorId);
   if(!MissionService.isEnabled(orgId))throw new Error("MISSION_LAYER_DISABLED");

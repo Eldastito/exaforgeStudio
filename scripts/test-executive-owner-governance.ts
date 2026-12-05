@@ -115,9 +115,11 @@ async function main(){
   assert.equal(assigned.deadline,deadline);
   assert.equal(assigned.scope.kind,"network");
   assert.equal(assigned.successCriterion,"Revisão documentada");
-  assert.deepEqual(Object.keys(assigned).sort(),["acknowledgedAt","assignedAt","closed","deadline","description","humanStatus","missionId","missionStatus","scope","successCriterion","title"].sort());
+  assert.deepEqual(Object.keys(assigned).sort(),["acknowledgedAt","assignedAt","closed","deadline","description","humanStatus","missionId","missionStatus","scope","startedAt","successCriterion","title"].sort());
   assert.deepEqual(Assigned.list(a,admin).items,[assigned]);
   assert.equal(assigned.acknowledgedAt,null);
+  assert.equal(assigned.startedAt,null);
+  assert.equal(G.detail(a,owner,id)?.startedAt,null);
   assert.equal(G.detail(a,owner,id)?.acknowledgedAt,null);
   assert.throws(()=>Receipt.acknowledge(a,admin,id,{}),/INVALID_CONFIRMATION/);
   assert.throws(()=>Receipt.acknowledge(a,admin,id,{confirmReceipt:"true"}),/INVALID_CONFIRMATION/);
@@ -184,6 +186,8 @@ async function main(){
   assert.equal(Assigned.list(a,admin).items[0].acknowledgedAt,receipt.acknowledgedAt);
   assert.equal(G.detail(a,owner,id)?.acknowledgedAt,receipt.acknowledgedAt);
   assert.equal(G.monitoring(a,owner).items[0].acknowledgedAt,receipt.acknowledgedAt);
+  assert.equal(Assigned.detail(a,admin,id)?.startedAt,null);
+  assert.equal(G.monitoring(a,owner).items[0].startedAt,null);
   assert.equal(readInterventionReceipt(b,id,admin,receipt.assignedAt),null);
   assert.equal(readInterventionReceipt(a,id,owner,receipt.assignedAt),null);
   assert.equal(readInterventionReceipt(a,id,admin,"2000-01-01T00:00:00.000Z"),null);

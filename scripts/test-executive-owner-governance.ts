@@ -22,6 +22,10 @@ async function main(){
  try{
   const p=I.list(a,owner).items[0];
   const id=I.createDraft(a,owner,{findingKey:p.findingKey,evidenceDigest:p.evidenceDigest,confirmSharedDraft:true}).mission!.missionId;
+  assert.equal(G.monitoring(a,owner).counts.awaitingApproval,1);
+  assert.equal(G.monitoring(b,other).items.length,0);
+  assert.throws(()=>G.monitoring(a,admin),/OWNER_REQUIRED/);
+  assert.throws(()=>G.monitoring(a,other),/OWNER_REQUIRED/);
   const picker=G.responsibles(a,owner);
   assert.deepEqual(picker.items.map(x=>x.id).sort(),[owner,admin].sort());
   for(const person of picker.items)assert.deepEqual(Object.keys(person).sort(),["id","name","role"]);
@@ -62,12 +66,45 @@ async function main(){
   assert.throws(()=>G.approve(a,owner,id,{...request,responsibleId:owner}),/ALREADY_APPROVED/);
   const count=db.prepare("SELECT count(*) AS n FROM executive_owner_intervention_approvals WHERE organization_id=? AND mission_id=?").get(a,id) as {n:number};
   assert.equal(count.n,1);
+  // Durable links, rather than current findings, define monitoring membership.
+  R.read=()=>{throw Error("Monitoring must not read the current report");};
+  const monitor=G.monitoring(a,owner);
+  assert.equal(monitor.items.length,1);
+  assert.equal(monitor.items[0].missionId,id);
+  assert.equal(monitor.items[0].state,"ready_for_human_planning");
+  assert.equal(monitor.items[0].dueState,"due_today");
+  assert.equal(monitor.counts.dueToday,1);
+  assert.equal(monitor.counts.approved,1);
+  assert.equal(monitor.items[0].responsible?.id,admin);
+  assert.equal(monitor.items[0].daysRemaining,0);
+  assert.equal(monitor.items.some(x=>x.missionId===normal.id),false);
+  M.setEnabled(a,false);
+  assert.equal(G.monitoring(a,owner).missionLayerEnabled,false);
+  assert.equal(G.monitoring(a,owner).items.length,1);
+  M.setEnabled(a,true);
+  const shifted=(offset:number)=>new Date(Date.parse(deadline+"T00:00:00Z")+offset*86400000).toISOString().slice(0,10);
+  for(const [offset,expected] of [[-1,"overdue"],[1,"due_soon"],[2,"due_soon"],[3,"within_deadline"]] as const){
+   const due=shifted(offset);
+   db.prepare("UPDATE executive_owner_intervention_approvals SET deadline=? WHERE organization_id=? AND mission_id=?").run(due,a,id);
+   M.update(a,id,{deadline:due},owner);
+   const item=G.monitoring(a,owner).items[0];
+   assert.equal(item.dueState,expected);
+   assert.equal(item.daysRemaining,offset);
+  }
+  db.prepare("UPDATE executive_owner_intervention_approvals SET deadline=? WHERE organization_id=? AND mission_id=?").run(deadline,a,id);
+  M.update(a,id,{deadline},owner);
   db.prepare("UPDATE users SET global_status='blocked' WHERE id=?").run(admin);
+  assert.equal(G.monitoring(a,owner).items[0].needsReview,true);
+  assert.equal(G.monitoring(a,owner).counts.needsReview,1);
   assert.equal(G.detail(a,owner,id)?.responsibleActive,false);
   // Internal mutation is not an HTTP authorization: report inconsistency rather
   // than treating a modified contract as a new owner approval.
   M.update(a,id,{owner},owner);
   assert.equal(G.detail(a,owner,id)?.approvalConsistent,false);
+  assert.equal(G.monitoring(a,owner).items[0].approvalConsistent,false);
+  M.cancel(a,id,owner);
+  assert.equal(G.monitoring(a,owner).counts.closedUnverified,1);
+  assert.equal(G.monitoring(a,owner).items[0].dueState,"not_applicable");
   db.prepare("UPDATE users SET global_status='blocked' WHERE id=?").run(owner);
   assert.throws(()=>G.detail(a,owner,id),/OWNER_REQUIRED/);
   assert.throws(()=>G.approve(a,owner,id,request),/OWNER_REQUIRED/);

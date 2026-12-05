@@ -13,6 +13,7 @@ async function main(){
  const {ExecutiveOwnerInterventionService:I}=await import("../src/server/ExecutiveOwnerInterventionService.js");
  const {ExecutiveOwnerReportService:R}=await import("../src/server/ExecutiveOwnerReportService.js");
  const {MissionService:M}=await import("../src/server/MissionService.js");
+ const {ExecutiveOwnerInterventionAlertService:A}=await import("../src/server/ExecutiveOwnerInterventionAlertService.js");
  const a=randomUUID(),b=randomUUID(),owner=randomUUID(),other=randomUUID(),admin=randomUUID(),inactive=randomUUID();
  for(const org of [a,b])db.prepare("INSERT INTO organization_settings(id,organization_id,business_name,status) VALUES(?,?,?,?)").run(randomUUID(),org,"Fixture","active");
  for(const [id,org,role,status] of [[owner,a,"owner","active"],[other,b,"owner","active"],[admin,a,"admin","active"],[inactive,a,"admin","blocked"]])db.prepare("INSERT INTO users(id,organization_id,role,global_status) VALUES(?,?,?,?)").run(id,org,role,status);
@@ -78,9 +79,28 @@ async function main(){
   assert.equal(monitor.items[0].responsible?.id,admin);
   assert.equal(monitor.items[0].daysRemaining,0);
   assert.equal(monitor.items.some(x=>x.missionId===normal.id),false);
+  assert.throws(()=>A.list(a,admin),/OWNER_REQUIRED/);
+  assert.throws(()=>A.reconcile(a,other),/OWNER_REQUIRED/);
+  assert.equal(A.list(b,other).items.length,0);
+  assert.equal(A.reconcile(a,owner).active,1);
+  const initial=A.list(a,owner).items[0];
+  assert.equal(initial.kind,"due_today");
+  assert.equal(initial.missionId,id);
+  assert.equal(A.reconcile(a,owner).active,1);
+  assert.equal(A.list(a,owner).items.length,1);
+  assert.equal(A.list(a,owner).items[0].firstSeenAt,initial.firstSeenAt);
+  const alertRows=()=>db.prepare("SELECT kind,resolved_at,first_seen_at FROM executive_owner_intervention_alerts WHERE organization_id=? AND mission_id=?").all(a,id) as {kind:string;resolved_at:string|null;first_seen_at:string}[];
+  assert.equal(alertRows().length,1);
+  assert.equal(alertRows().filter(x=>!x.resolved_at).length,1);
+  assert.equal(A.pass().failed,0);
+  assert.equal(A.list(a,owner).items.length,1);
+  assert.equal(A.list(b,other).items.length,0);
   M.setEnabled(a,false);
   assert.equal(G.monitoring(a,owner).missionLayerEnabled,false);
   assert.equal(G.monitoring(a,owner).items.length,1);
+  assert.equal(A.reconcile(a,owner).paused,true);
+  assert.equal(A.list(a,owner).paused,true);
+  assert.equal(A.list(a,owner).items.length,0);
   M.setEnabled(a,true);
   const shifted=(offset:number)=>new Date(Date.parse(deadline+"T00:00:00Z")+offset*86400000).toISOString().slice(0,10);
   for(const [offset,expected] of [[-1,"overdue"],[1,"due_soon"],[2,"due_soon"],[3,"within_deadline"]] as const){
@@ -90,12 +110,26 @@ async function main(){
    const item=G.monitoring(a,owner).items[0];
    assert.equal(item.dueState,expected);
    assert.equal(item.daysRemaining,offset);
+   A.reconcile(a,owner);
+   const alerts=A.list(a,owner).items;
+   assert.equal(alerts.length,expected==="within_deadline"?0:1);
+   if(expected!=="within_deadline")assert.equal(alerts[0].kind,expected);
+   assert.equal(alertRows().filter(x=>!x.resolved_at).length,alerts.length);
   }
   db.prepare("UPDATE executive_owner_intervention_approvals SET deadline=? WHERE organization_id=? AND mission_id=?").run(deadline,a,id);
   M.update(a,id,{deadline},owner);
+  // Reopen a previously resolved alert with a fresh episode timestamp.
+  db.prepare("UPDATE executive_owner_intervention_alerts SET first_seen_at=? WHERE organization_id=? AND mission_id=? AND kind=?").run("2000-01-01T00:00:00.000Z",a,id,"due_today");
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0].kind,"due_today");
+  assert.notEqual(A.list(a,owner).items[0].firstSeenAt,"2000-01-01T00:00:00.000Z");
   db.prepare("UPDATE users SET global_status='blocked' WHERE id=?").run(admin);
   assert.equal(G.monitoring(a,owner).items[0].needsReview,true);
   assert.equal(G.monitoring(a,owner).counts.needsReview,1);
+  assert.equal(A.list(a,owner).items.length,0); // stale alert suppressed before next pass
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0].kind,"review_required");
+  assert.equal(alertRows().filter(x=>!x.resolved_at).length,1);
   assert.equal(G.detail(a,owner,id)?.responsibleActive,false);
   // Internal mutation is not an HTTP authorization: report inconsistency rather
   // than treating a modified contract as a new owner approval.
@@ -105,8 +139,12 @@ async function main(){
   M.cancel(a,id,owner);
   assert.equal(G.monitoring(a,owner).counts.closedUnverified,1);
   assert.equal(G.monitoring(a,owner).items[0].dueState,"not_applicable");
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items.length,0);
+  assert.equal(alertRows().filter(x=>!x.resolved_at).length,0);
   db.prepare("UPDATE users SET global_status='blocked' WHERE id=?").run(owner);
   assert.throws(()=>G.detail(a,owner,id),/OWNER_REQUIRED/);
+  assert.throws(()=>A.list(a,owner),/OWNER_REQUIRED/);
   assert.throws(()=>G.approve(a,owner,id,request),/OWNER_REQUIRED/);
  }finally{R.read=old;}
  console.log("executive-owner-governance: authorization, isolation, dates, responsible status, approval ledger, idempotency and consistency passed");

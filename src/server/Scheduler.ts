@@ -119,6 +119,13 @@ export class Scheduler {
       await ExecutiveOwnerDeliveryService.pass();
     } catch { console.error('[Scheduler] notificação executiva falhou'); }
 
+    // Private executive alerts: no shared notification room or external delivery.
+    try {
+      const { ExecutiveOwnerInterventionAlertService } = await import("./ExecutiveOwnerInterventionAlertService.js");
+      const result=ExecutiveOwnerInterventionAlertService.pass();
+      if(result.failed>0)console.error('[Scheduler] falhas no processamento de alertas executivos:',result.failed);
+    } catch { console.error('[Scheduler] processamento de alertas executivos indisponível'); }
+
     // ADR-154 F8.7 — rede de segurança dos Protocolos: dispara ativações
     // vencidas cujo timer local morreu num restart (claim atômico impede
     // ligação dupla quando timer e passe correm juntos).

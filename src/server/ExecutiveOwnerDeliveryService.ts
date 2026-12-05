@@ -39,20 +39,20 @@ function channel(org:string){
 export class ExecutiveOwnerDeliveryService {
  static get(org:string,actor:string){
   ensure();const c=config(org);const phone=ownerPhone(org,actor);
-  if(!phone)return {enabled:false,eligible:false,phoneSuffix:null,lastStatus:null,reason:"owner_phone_unavailable"};
+  if(!phone)return {enabled:false,configured:!!c&&c.enabled===1&&c.owner_id===actor,eligible:false,phoneSuffix:null,lastStatus:null,reason:"owner_phone_unavailable"};
   const last=db.prepare("SELECT status FROM executive_owner_deliveries WHERE organization_id=? AND owner_id=? ORDER BY attempted_at DESC LIMIT 1").get(org,actor) as {status:string}|undefined;
-  return {enabled:!!c&&c.enabled===1&&c.owner_id===actor&&c.phone_hash===fingerprint(phone),eligible:!!channel(org),phoneSuffix:phone.slice(-4),lastStatus:last?.status??null,reason:c&&c.owner_id!==actor&&c.enabled===1?"another_owner_configured":null};
+  return {enabled:!!c&&c.enabled===1&&c.owner_id===actor&&c.phone_hash===fingerprint(phone),configured:!!c&&c.enabled===1&&c.owner_id===actor,eligible:!!channel(org),phoneSuffix:phone.slice(-4),lastStatus:last?.status??null,reason:c&&c.owner_id!==actor&&c.enabled===1?"another_owner_configured":null};
  }
  static save(org:string,actor:string,input:unknown){
   ensure();if(!actor)throw new Error("Owner required");
-  const p=ownerPhone(org,actor);if(!p)throw new Error("Owner phone unavailable");
+  const p=ownerPhone(org,actor);
   const v=input as {enabled?:unknown;confirmPhoneSuffix?:unknown}|null;
   if(typeof v?.enabled!=="boolean")throw new Error("Invalid configuration");
   const old=config(org);
   if(old?.enabled===1&&old.owner_id!==actor)throw new Error("Another owner configured");
-  if(v.enabled&&(v.confirmPhoneSuffix!==p.slice(-4)||!channel(org)))throw new Error("Phone confirmation and management channel required");
+  if(v.enabled&&(!p||v.confirmPhoneSuffix!==p.slice(-4)||!channel(org)))throw new Error("Phone confirmation and management channel required");
   db.prepare(`INSERT INTO executive_owner_delivery_config(organization_id,owner_id,phone_hash,enabled,enabled_at)
-   VALUES(?,?,?,?,?) ON CONFLICT(organization_id) DO UPDATE SET owner_id=excluded.owner_id,phone_hash=excluded.phone_hash,enabled=excluded.enabled,enabled_at=excluded.enabled_at`).run(org,actor,fingerprint(p),v.enabled?1:0,new Date().toISOString());
+   VALUES(?,?,?,?,?) ON CONFLICT(organization_id) DO UPDATE SET owner_id=excluded.owner_id,phone_hash=excluded.phone_hash,enabled=excluded.enabled,enabled_at=excluded.enabled_at`).run(org,actor,p?fingerprint(p):"",v.enabled?1:0,new Date().toISOString());
   logAuthEvent(org,actor,null,"EXECUTIVE_OWNER_DELIVERY_CONFIGURED",{enabled:v.enabled});
   return this.get(org,actor);
  }
@@ -71,6 +71,8 @@ export class ExecutiveOwnerDeliveryService {
     const p=ownerPhone(c.organization_id,c.owner_id);
     if(!p||fingerprint(p)!==c.phone_hash)continue;
     const ch=channel(c.organization_id);if(!ch)continue;
+    const schedule=db.prepare("SELECT 1 FROM executive_owner_schedule WHERE organization_id=? AND enabled=1 AND last_period_start=? AND last_status IN (\x27captured\x27,\x27already_recorded\x27)").get(c.organization_id,period.start);
+    if(!schedule)continue;
     const report=ExecutiveOwnerHistoryService.list(c.organization_id,now).items.find(r=>r.period.start===period.start&&r.period.end===period.end&&r.createdAt>=c.enabled_at);
     if(!report)continue;
     // Revalidate integrity and expiry prior to attempting notification.

@@ -1,0 +1,54 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";import os from "node:os";import path from "node:path";import {randomUUID} from "node:crypto";
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),"zf-owner-delivery-"));
+process.env.DATA_DIR=dir;process.env.NODE_ENV="production";process.env.JWT_SECRET="test-owner-delivery-secret-123456";
+async function main(){
+ const db=(await import("../src/server/db.js")).default;
+ const {ExecutiveOwnerDeliveryService:D,normalizeOwnerPhone}=await import("../src/server/ExecutiveOwnerDeliveryService.js");
+ const {ExecutiveOwnerScheduleService:S}=await import("../src/server/ExecutiveOwnerScheduleService.js");
+ const {ExecutiveOwnerHistoryService:H}=await import("../src/server/ExecutiveOwnerHistoryService.js");
+ const {ChannelBindingService:C}=await import("../src/server/ChannelBindingService.js");
+ const {completedWeeks}=await import("../src/server/ExecutiveRetailWeeklyService.js");
+ const now=new Date("2026-12-07T14:00:00Z"),period=completedWeeks(now).current;
+ const a=randomUUID(),b=randomUUID(),owner=randomUUID(),other=randomUUID(),ch=randomUUID();
+ for(const org of [a,b])db.prepare("INSERT INTO organization_settings(id,organization_id,business_name,status) VALUES(?,?,?,?)").run(randomUUID(),org,"Fixture","active");
+ for(const [id,org] of [[owner,a],[other,b]])db.prepare("INSERT INTO users(id,organization_id,role,global_status,phone) VALUES(?,?,?,?,?)").run(id,org,"owner","active","+55 21 99999-1234");
+ db.prepare("INSERT INTO channels(id,organization_id,name,provider,status) VALUES(?,?,?,?,?)").run(ch,a,"Fixture","evolution_go","connected");
+ assert.equal(C.upsert(a,owner,{channelId:ch,featureKey:"gestao",outbound:true,executionMode:"auto"}).ok,true);
+ assert.equal(normalizeOwnerPhone("+55 (21) 99999-1234"),"5521999991234");
+ assert.equal(normalizeOwnerPhone("21999991234"),null);
+ assert.equal(normalizeOwnerPhone("bad"),null);
+ assert.equal(D.get(a,owner).enabled,false);
+ assert.throws(()=>D.save(a,owner,{enabled:true,confirmPhoneSuffix:"0000"}));
+ assert.throws(()=>D.save(b,other,{enabled:true,confirmPhoneSuffix:"1234"}));
+ assert.equal(D.save(a,owner,{enabled:true,confirmPhoneSuffix:"1234"}).enabled,true);
+ db.prepare("UPDATE executive_owner_delivery_config SET enabled_at=? WHERE organization_id=?").run("2026-12-01T00:00:00Z",a);
+ S.save(a,owner,{enabled:true,weekday:1,hour:8,minute:0});
+ const originalList=H.list,originalDetail=H.detail;
+ const fixture={id:"report-1",createdAt:"2026-12-07T12:00:00Z",period,expiresAt:"2027-01-01T00:00:00Z",schemaVersion:1};
+ H.list=(org)=>({items:org===a?[fixture]:[],retentionDays:180,retentionStatus:"access_expiry_only"});
+ H.detail=(org,id)=>org===a&&id===fixture.id?{...fixture,findings:[],recurring:[],limitations:[]}:null;
+ const calls:string[]=[];
+ const send=async(channel:string,phone:string,message:string)=>{assert.equal(channel,ch);assert.equal(phone,"5521999991234");assert.ok(message.includes("Memória Executiva"));assert.ok(!/https?:|R\$/.test(message));calls.push(message);return "provider-fixture";};
+ try{
+  assert.equal((await D.pass(now,send)).attempted,0);
+  db.prepare("UPDATE executive_owner_schedule SET last_period_start=?,last_status='captured' WHERE organization_id=?").run(period.start,a);
+  assert.equal((await D.pass(new Date("2026-12-07T10:00:00Z"),send)).attempted,0);
+  db.prepare("UPDATE channels SET status='disconnected' WHERE id=?").run(ch);
+  assert.equal((await D.pass(now,send)).attempted,0);
+  db.prepare("UPDATE channels SET status='connected' WHERE id=?").run(ch);
+  db.prepare("UPDATE users SET phone='+55 21 99999-5678' WHERE id=?").run(owner);
+  assert.equal((await D.pass(now,send)).attempted,0);
+  db.prepare("UPDATE users SET phone='+55 21 99999-1234' WHERE id=?").run(owner);
+  assert.equal((await D.pass(now,send)).attempted,1);
+  assert.equal((await D.pass(now,send)).attempted,0);
+  assert.equal(calls.length,1);
+  assert.equal(D.get(a,owner).lastStatus,"provider_accepted");
+  assert.equal(D.get(b,other).lastStatus,null);
+  db.prepare("UPDATE users SET phone=NULL WHERE id=?").run(owner);
+  assert.equal(D.get(a,owner).configured,true);
+  assert.equal(D.save(a,owner,{enabled:false}).configured,false);
+ }finally{H.list=originalList;H.detail=originalDetail;}
+ console.log("executive-owner-delivery: opt-in, tenant isolation, disconnected channel, phone changes, schedule and dedupe passed");
+}
+main().then(()=>{fs.rmSync(dir,{recursive:true,force:true});process.exit(0)}).catch(e=>{console.error(e);try{fs.rmSync(dir,{recursive:true,force:true})}catch{}process.exit(1)});

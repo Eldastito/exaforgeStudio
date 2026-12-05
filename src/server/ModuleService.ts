@@ -30,6 +30,8 @@ export class ModuleService {
     quotes: "orcamentos",
     events: "eventos",
     executive: "diretor",
+    // Self-assignment API follows organization entitlement, not executive RBAC.
+    "my-interventions": "diretor",
     studio: "estudio",
     // ADR-169 F7 — Beauty AI (Simulador de Cabelo) é extensão do domínio
     // Estúdio. Preset da vertical `beleza` já inclui `estudio`; mapear

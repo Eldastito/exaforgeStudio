@@ -24,7 +24,42 @@ import { ExecutiveOwnerConversationService } from "../ExecutiveOwnerConversation
 
 import { ExecutiveOwnerInterventionService } from "../ExecutiveOwnerInterventionService.js";
 
+import { ExecutiveOwnerInterventionGovernanceService } from "../ExecutiveOwnerInterventionGovernanceService.js";
+
 const router = Router();
+function interventionGovernanceError(res:any,e:unknown){
+ const code=e instanceof Error?e.message:"";
+ if(code==="OWNER_REQUIRED")return res.status(403).json({error:"Acesso exclusivo do proprietário ativo."});
+ if(code==="MISSION_NOT_FOUND")return res.status(404).json({error:"Intervenção indisponível."});
+ if(code==="INVALID_APPROVAL"||code==="INVALID_RESPONSIBLE")return res.status(400).json({error:"Confira a confirmação, o prazo e o responsável ativo."});
+ if(code==="MISSION_LAYER_DISABLED"||code==="INVALID_MISSION_STATE"||code==="ALREADY_APPROVED")return res.status(409).json({error:"A intervenção não pode ser aprovada neste estado. Atualize a consulta."});
+ return res.status(500).json({error:"Governança da intervenção indisponível."});
+}
+router.get("/owner-interventions/responsibles",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerInterventionGovernanceService.responsibles(req.organizationId,actor));}
+ catch(e:unknown){return interventionGovernanceError(res,e);}
+});
+router.get("/owner-interventions/:id/governance",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{
+  const result=ExecutiveOwnerInterventionGovernanceService.detail(req.organizationId,actor,String(req.params.id));
+  return result?res.json(result):res.status(404).json({error:"Intervenção indisponível."});
+ }catch(e:unknown){return interventionGovernanceError(res,e);}
+});
+router.post("/owner-interventions/:id/approve",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{
+  const result=ExecutiveOwnerInterventionGovernanceService.approve(req.organizationId,actor,String(req.params.id),req.body);
+  return res.status(result.created?201:200).json(result);
+ }catch(e:unknown){return interventionGovernanceError(res,e);}
+});
 router.get("/owner-interventions",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");
  const actor=req.user?.userId||req.user?.id;

@@ -1,0 +1,76 @@
+import React,{useEffect,useState} from 'react';
+import {apiFetch,currentOrgId} from '@/src/lib/api';
+import {Button} from '@/src/components/ui/button';
+import type {ExecutiveOwnerInterventionGovernanceService as G} from '@/src/server/ExecutiveOwnerInterventionGovernanceService';
+type Detail=NonNullable<ReturnType<typeof G.detail>>;
+type People=ReturnType<typeof G.responsibles>;
+const base='/api/executive/owner-interventions';
+export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{orgId:string;missionId:string;allowed:()=>boolean;onApproved:()=>void}){
+ const [detail,setDetail]=useState<Detail|null>(null);
+ const [people,setPeople]=useState<People|null>(null);
+ const [responsibleId,setResponsibleId]=useState('');
+ const [deadline,setDeadline]=useState('');
+ const [confirmed,setConfirmed]=useState(false);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ const [message,setMessage]=useState('');
+ const valid=()=>currentOrgId()===orgId&&allowed();
+ const endpoint=base+'/'+encodeURIComponent(missionId);
+ async function load(signal?:AbortSignal){
+  const [a,b]=await Promise.all([apiFetch(endpoint+'/governance',{cache:'no-store',signal}),apiFetch(base+'/responsibles',{cache:'no-store',signal})]);
+  if(!a.ok||!b.ok)throw Error('Não foi possível consultar a governança.');
+  const d=await a.json() as Detail,p=await b.json() as People;
+  if(!d.mission||d.mission.id!==missionId||!Array.isArray(p.items))throw Error('Resposta inválida.');
+  if(valid()&&!signal?.aborted){setDetail(d);setPeople(p);setResponsibleId('');setDeadline('');setConfirmed(false);}
+ }
+ useEffect(()=>{
+  const c=new AbortController();setDetail(null);setPeople(null);setError('');setMessage('');
+  load(c.signal).catch(()=>{if(valid()&&!c.signal.aborted)setError('Governança indisponível.');});
+  return()=>c.abort();
+ },[orgId,missionId]);
+ const refresh=async()=>{
+  if(!valid()||busy)return;setBusy(true);setError('');setMessage('');
+  try{await load();}catch{if(valid()){setDetail(null);setPeople(null);setError('Não foi possível atualizar a governança.');}}
+  finally{setBusy(false);}
+ };
+ const approve=async()=>{
+  if(!valid()||busy||!detail||detail.approval||detail.mission.status!=='draft'||detail.mission.autonomyLevel!=='off'||!people?.missionLayerEnabled||!confirmed||!people.items.some(p=>p.id===responsibleId)||!deadline||deadline<people.today)return;
+  setBusy(true);setError('');setMessage('');setConfirmed(false);
+  try{
+   const r=await apiFetch(endpoint+'/approve',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({responsibleId,deadline,confirmApproval:true})});
+   if(!r.ok)throw Error('A aprovação não foi confirmada. Atualize antes de repetir.');
+   const result=await r.json();
+   if(!valid())return;
+   if(result.mission?.id!==missionId||!result.approval)throw Error('Resultado não confirmado. Atualize antes de repetir.');
+   setDetail(null);setPeople(null);
+   setMessage('Aprovação registrada. Missão pronta para planejamento humano; nenhuma execução automática.');
+   onApproved();
+   await load();
+  }catch(e){if(valid()){setDetail(null);setPeople(null);setError(e instanceof Error?e.message:'Falha na consulta.');}}
+  finally{setBusy(false);}
+ };
+ if(!valid())return null;
+ const approval=detail?.approval;
+ return <div className="rounded-lg border border-zinc-700 p-3 space-y-2">
+ <div className="flex gap-2 justify-between items-center flex-wrap"><strong className="text-sm">Aprovação e delegação</strong><Button size="sm" variant="outline" disabled={busy} onClick={refresh}>Atualizar governança</Button></div>
+ {detail&&people&&<>
+ <p className="text-sm">Missão: {detail.mission.title} · {detail.mission.humanStatus}</p>
+ {approval?<div className="text-sm space-y-1">
+ <p>Aprovada em {new Date(approval.approved_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</p>
+ <p>Responsável: {people.items.find(p=>p.id===approval.responsible_id)?.name||'Usuário fora da lista atual'}</p>
+ <p>Prazo: {approval.deadline.split('-').reverse().join('/')}</p>
+ {(!detail.approvalConsistent||!detail.responsibleActive)&&<p role="alert" className="text-amber-300">Aprovação exige revisão: responsável inativo ou contrato divergente.</p>}
+ <p className="text-xs text-zinc-400">A aprovação não comprova execução ou resultado.</p>
+ </div>:detail.mission.status==='draft'&&detail.mission.autonomyLevel==='off'&&people.missionLayerEnabled?<div className="space-y-2">
+ <p className="text-xs text-zinc-400">Confirme o escopo operacional com o responsável. A delegação não envia notificações nem concede acesso adicional.</p>
+ <label className="block text-sm">Responsável ativo<select className="block w-full rounded border border-zinc-600 bg-zinc-900 p-2" value={responsibleId} disabled={busy} onChange={e=>{setResponsibleId(e.target.value);setConfirmed(false);}}><option value="">Selecione</option>{people.items.map(p=><option key={p.id} value={p.id}>{p.name||'Usuário sem nome'} ({p.role})</option>)}</select></label>
+ {people.truncated&&<p className="text-xs text-amber-300">Lista limitada a 500 usuários ativos.</p>}
+ <label className="block text-sm">Prazo<input className="block rounded border border-zinc-600 bg-zinc-900 p-2" type="date" min={people.today} value={deadline} disabled={busy} onChange={e=>{setDeadline(e.target.value);setConfirmed(false);}}/></label>
+ <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo a aprovação formal e a atribuição para planejamento humano, sem execução automática.</label>
+ <Button disabled={busy||!confirmed||!responsibleId||!deadline||deadline<people.today} onClick={approve}>{busy?'Registrando...':'Aprovar e delegar'}</Button>
+ </div>:<p className="text-sm text-amber-300">Missão indisponível para aprovação neste estado.</p>}
+ </>}
+ {message&&<p role="status" className="text-sm text-emerald-300">{message}</p>}
+ {error&&<p role="alert" className="text-sm text-red-300">{error}</p>}
+ </div>;
+}

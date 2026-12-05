@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {apiFetch,currentOrgId} from '@/src/lib/api';
 import {Button} from '@/src/components/ui/button';
+import {ExecutiveOwnerApproval} from './ExecutiveOwnerApproval';
 import type {ExecutiveOwnerInterventionService} from '@/src/server/ExecutiveOwnerInterventionService';
 type Snapshot=ReturnType<typeof ExecutiveOwnerInterventionService.list>;
 type Proposal=Snapshot['items'][number];
@@ -66,6 +67,7 @@ export function ExecutiveOwnerInterventions({orgId,allowed}:{orgId:string;allowe
  <p className="text-sm"><strong>Critério de sucesso:</strong> {p.successCriterion}</p>
  <details className="text-xs text-zinc-400"><summary>Evidências e janelas</summary>{p.evidence.map((e,i)=><p key={i}>{e.source} / {e.metric}: {e.value} ({e.window})</p>)}</details>
  {p.existing?<p className="text-sm text-emerald-300">Missão vinculada: {p.existing.humanStatus} · origem {p.existing.sourcePeriod.start} a {p.existing.sourcePeriod.end}. Consulte o módulo de missões. Status não comprova resultado.</p>:<Button size="sm" variant="outline" disabled={busy||!data.missionLayerEnabled} onClick={()=>{setSelected(p);setConfirmed(false);setError('');setMessage('');}}>Preparar rascunho</Button>}
+ {p.existing&&p.existing.status!=='unavailable'&&<details className="space-y-2"><summary className="cursor-pointer text-sm">Consultar aprovação e delegação</summary><div key={p.existing.missionId}><ExecutiveOwnerApproval orgId={orgId} missionId={p.existing.missionId} allowed={allowed} onApproved={()=>{void refresh();}}/></div></details>}
  {selected?.findingKey===p.findingKey&&!p.existing&&<div className="rounded border border-amber-700 p-3 space-y-2">
  <p className="text-sm">O rascunho será compartilhável com usuários autorizados do módulo de missões. Os valores e as evidências privadas ficam no relatório executivo.</p>
  <label className="flex gap-2 text-sm items-start"><input type="checkbox" disabled={busy} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo a criação do rascunho compartilhável, sem autorização de execução.</label>

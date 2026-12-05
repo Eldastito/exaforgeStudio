@@ -14,6 +14,8 @@ async function main(){
  const {ExecutiveOwnerReportService:R}=await import("../src/server/ExecutiveOwnerReportService.js");
  const {MissionService:M}=await import("../src/server/MissionService.js");
  const {ExecutiveOwnerInterventionAlertService:A}=await import("../src/server/ExecutiveOwnerInterventionAlertService.js");
+ const {ExecutiveInterventionScopeService:S}=await import("../src/server/ExecutiveInterventionScopeService.js");
+ const {RetailStoreScopeService:Stores}=await import("../src/server/RetailStoreScopeService.js");
  const a=randomUUID(),b=randomUUID(),owner=randomUUID(),other=randomUUID(),admin=randomUUID(),inactive=randomUUID();
  for(const org of [a,b])db.prepare("INSERT INTO organization_settings(id,organization_id,business_name,status) VALUES(?,?,?,?)").run(randomUUID(),org,"Fixture","active");
  for(const [id,org,role,status] of [[owner,a,"owner","active"],[other,b,"owner","active"],[admin,a,"admin","active"],[inactive,a,"admin","blocked"]])db.prepare("INSERT INTO users(id,organization_id,role,global_status) VALUES(?,?,?,?)").run(id,org,role,status);
@@ -31,6 +33,41 @@ async function main(){
   assert.deepEqual(picker.items.map(x=>x.id).sort(),[owner,admin].sort());
   for(const person of picker.items)assert.deepEqual(Object.keys(person).sort(),["id","name","role"]);
   const deadline=picker.today;
+  const shop=randomUUID(),anotherShop=randomUUID(),foreignShop=randomUUID();
+  for(const [sid,org,name] of [[shop,a,"Fixture A"],[anotherShop,a,"Fixture B"],[foreignShop,b,"Fixture foreign"]])db.prepare("INSERT INTO retail_stores(id,organization_id,name,active) VALUES(?,?,?,1)").run(sid,org,name);
+  assert.equal(S.read(a,id).kind,"network");
+  assert.equal(S.read(b,id).kind,"unknown");
+  assert.deepEqual(G.eligibleResponsibles(a,owner,id).items.map(x=>x.id).sort(),[owner,admin].sort());
+  assert.throws(()=>G.eligibleResponsibles(a,admin,id),/OWNER_REQUIRED/);
+  assert.throws(()=>G.eligibleResponsibles(b,other,id),/MISSION_NOT_FOUND/);
+  const changeScope=(kind:string,storeId:string|null)=>db.prepare("UPDATE executive_owner_intervention_scopes SET scope_kind=?,store_id=? WHERE organization_id=? AND mission_id=?").run(kind,storeId,a,id);
+  // Exercise the policy against the same draft, with isolated fixture-only scope changes.
+  changeScope("store",shop);
+  assert.equal(S.read(a,id).storeName,"Fixture A");
+  assert.deepEqual(G.eligibleResponsibles(a,owner,id).items.map(x=>x.id),[owner]);
+  assert.throws(()=>G.approve(a,owner,id,{responsibleId:admin,deadline,confirmApproval:true}),/INVALID_RESPONSIBLE/);
+  Stores.setForUser(a,admin,[anotherShop],owner);
+  assert.equal(S.eligible(a,admin,S.read(a,id)),false);
+  Stores.setForUser(a,admin,[shop],owner);
+  assert.equal(S.eligible(a,admin,S.read(a,id)),true);
+  assert.deepEqual(G.eligibleResponsibles(a,owner,id).items.map(x=>x.id).sort(),[owner,admin].sort());
+  assert.equal(S.eligible(a,inactive,S.read(a,id)),false);
+  assert.equal(S.eligible(a,other,S.read(a,id)),false);
+  db.prepare("UPDATE retail_stores SET active=0 WHERE organization_id=? AND id=?").run(a,shop);
+  assert.equal(G.eligibleResponsibles(a,owner,id).items.length,0);
+  db.prepare("UPDATE retail_stores SET active=1 WHERE organization_id=? AND id=?").run(a,shop);
+  changeScope("store",foreignShop);
+  assert.equal(S.read(a,id).storeActive,false);
+  assert.equal(G.eligibleResponsibles(a,owner,id).items.length,0);
+  changeScope("network",null);
+  assert.deepEqual(G.eligibleResponsibles(a,owner,id).items.map(x=>x.id),[owner]);
+  db.prepare("DELETE FROM executive_owner_intervention_scopes WHERE organization_id=? AND mission_id=?").run(a,id);
+  assert.equal(S.read(a,id).kind,"unknown");
+  assert.equal(G.eligibleResponsibles(a,owner,id).items.length,0);
+  assert.throws(()=>G.approve(a,owner,id,{responsibleId:owner,deadline,confirmApproval:true}),/INVALID_RESPONSIBLE/);
+  db.prepare("INSERT INTO executive_owner_intervention_scopes(organization_id,mission_id,scope_kind,store_id,recorded_at) VALUES(?,?,?,?,?)").run(a,id,"network",null,new Date().toISOString());
+  Stores.setForUser(a,admin,[],owner);
+
   assert.equal(validInterventionDeadline("2026-02-30","2026-02-01"),false);
   assert.equal(validInterventionDeadline("2026-02-01","2026-02-02"),false);
   assert.equal(validInterventionDeadline("2028-02-29","2028-02-28"),true);
@@ -62,6 +99,18 @@ async function main(){
   assert.equal(result.approval.responsible_id,admin);
   assert.ok(result.approval.approved_at);
   assert.equal(G.detail(a,owner,id)?.approvalConsistent,true);
+  assert.equal(G.detail(a,owner,id)?.scopeAuthorized,true);
+  assert.equal(G.eligibleResponsibles(a,owner,id).assigned?.id,admin);
+  Stores.setForUser(a,admin,[shop],owner);
+  assert.equal(G.detail(a,owner,id)?.scopeAuthorized,false);
+  assert.equal(G.monitoring(a,owner).items[0].needsReview,true);
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0].kind,"review_required");
+  Stores.setForUser(a,admin,[],owner);
+  assert.equal(G.detail(a,owner,id)?.scopeAuthorized,true);
+  // Reset only test alert history so existing lifecycle assertions remain independent.
+  db.prepare("DELETE FROM executive_owner_intervention_alerts WHERE organization_id=? AND mission_id=?").run(a,id);
+
   assert.equal(G.detail(a,owner,id)?.runtime.actions.length,0);
   assert.equal(G.approve(a,owner,id,request).created,false);
   assert.throws(()=>G.approve(a,owner,id,{...request,responsibleId:owner}),/ALREADY_APPROVED/);

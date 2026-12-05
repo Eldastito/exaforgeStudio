@@ -81,6 +81,16 @@ export class ExecutiveOwnerInterventionGovernanceService{
   const items=db.prepare("SELECT id,name,role FROM users WHERE organization_id=? AND global_status='active' ORDER BY name,id LIMIT 501").all(orgId) as {id:string;name:string|null;role:string}[];
   return {items:items.slice(0,500),truncated:items.length>500,today:localDate(),missionLayerEnabled:MissionService.isEnabled(orgId)};
  }
+ static eligibleResponsibles(orgId:string,actorId:string,missionId:string){
+  authorize(orgId,actorId);
+  if(!linked(orgId,missionId)||!MissionService.get(orgId,missionId))throw new Error("MISSION_NOT_FOUND");
+  const scope=Scope.read(orgId,missionId);
+  const approved=approval(orgId,missionId);
+  const rows=db.prepare("SELECT id,name,role FROM users WHERE organization_id=? AND global_status='active' ORDER BY name,id").all(orgId) as {id:string;name:string|null;role:string}[];
+  const eligible=rows.filter(u=>Scope.eligible(orgId,u.id,scope));
+  const assigned=approved?db.prepare("SELECT id,name,role FROM users WHERE organization_id=? AND id=?").get(orgId,approved.responsible_id) as {id:string;name:string|null;role:string}|undefined:undefined;
+  return {items:eligible.slice(0,500),truncated:eligible.length>500,today:localDate(),missionLayerEnabled:MissionService.isEnabled(orgId),scope,assigned:assigned??null};
+ }
  static approve(orgId:string,actorId:string,missionId:string,input:unknown){
   authorize(orgId,actorId);
   if(!MissionService.isEnabled(orgId))throw new Error("MISSION_LAYER_DISABLED");

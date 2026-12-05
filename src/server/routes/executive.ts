@@ -57,6 +57,13 @@ router.get("/owner-interventions/responsibles",requireRole("owner"),(req:AuthReq
  try{return res.json(ExecutiveOwnerInterventionGovernanceService.responsibles(req.organizationId,actor));}
  catch(e:unknown){return interventionGovernanceError(res,e);}
 });
+router.get("/owner-interventions/:id/responsibles",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerInterventionGovernanceService.eligibleResponsibles(req.organizationId,actor,String(req.params.id)));}
+ catch(e:unknown){return interventionGovernanceError(res,e);}
+});
 router.get("/owner-interventions/:id/governance",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");
  const actor=req.user?.userId||req.user?.id;

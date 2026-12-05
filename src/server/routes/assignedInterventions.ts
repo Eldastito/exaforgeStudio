@@ -2,6 +2,7 @@ import {Router} from "express";
 import type {AuthRequest} from "../middleware/auth.js";
 import {ExecutiveAssignedInterventionService as Assigned} from "../ExecutiveAssignedInterventionService.js";
 import {ExecutiveInterventionReceiptService as Receipt} from "../ExecutiveInterventionReceiptService.js";
+import {ExecutiveInterventionExecutionService as Execution} from "../ExecutiveInterventionExecutionService.js";
 const router=Router();
 // Mounted only on protectedApi: verified JWT/cookie, tenant and session guards.
 // Identity is derived exclusively from the authenticated request, never parameters.
@@ -35,6 +36,21 @@ router.post("/:id/acknowledge",(req:AuthRequest,res):any=>{
   if(code==="INVALID_CONFIRMATION")return res.status(400).json({error:"Confirme expressamente o recebimento."});
   if(code==="INTERVENTION_NOT_FOUND")return res.status(404).json({error:"Intervenção indisponível."});
   if(code==="INTERVENTION_CLOSED")return res.status(409).json({error:"Intervenção encerrada."});
+  return handleError(res,e);
+ }
+});
+router.post("/:id/start",(req:AuthRequest,res):any=>{
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string"||!actor)return res.status(401).json({error:"Unauthorized"});
+ try{
+  const result=Execution.start(req.organizationId,actor,String(req.params.id),req.body);
+  return res.status(result.created?201:200).json(result);
+ }catch(e:unknown){
+  const code=e instanceof Error?e.message:"";
+  if(code==="INVALID_START_CONFIRMATION")return res.status(400).json({error:"Confirme o início e informe a versão da atribuição."});
+  if(code==="INTERVENTION_NOT_FOUND")return res.status(404).json({error:"Intervenção indisponível."});
+  if(code==="RECEIPT_REQUIRED")return res.status(409).json({error:"Confirme o recebimento antes de iniciar."});
+  if(["INTERVENTION_CLOSED","ASSIGNMENT_CHANGED","INVALID_RECEIPT","INVALID_EXECUTION_STATE"].includes(code))return res.status(409).json({error:"A atribuição ou seu estado mudou. Atualize a consulta antes de iniciar."});
   return handleError(res,e);
  }
 });

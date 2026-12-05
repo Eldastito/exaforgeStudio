@@ -95,6 +95,7 @@ import connectorPublicRoutes from "./src/server/routes/connectorPublic.js";
 import mfaRoutes from "./src/server/routes/mfa.js";
 import lgpdRoutes from "./src/server/routes/lgpd.js";
 import executiveRoutes from "./src/server/routes/executive.js";
+import assignedInterventionsRoutes from "./src/server/routes/assignedInterventions.js";
 import financialRecoveryRoutes from "./src/server/routes/financialRecovery.js";
 import businessRoutes from "./src/server/routes/business.js";
 import goalsRoutes from "./src/server/routes/goals.js";
@@ -774,6 +775,8 @@ async function startServer() {
   protectedApi.use("/mfa", mfaRoutes);
   protectedApi.use("/lgpd", lgpdRoutes);
   protectedApi.use("/executive", executiveRoutes);
+  // Self-only assignment access; never grants the broader executive module.
+  protectedApi.use("/my-interventions", assignedInterventionsRoutes);
   protectedApi.use("/financial-recovery", financialRecoveryRoutes);
   protectedApi.use("/business", businessRoutes);
   protectedApi.use("/goals", goalsRoutes);

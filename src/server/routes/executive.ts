@@ -22,7 +22,35 @@ import { ExecutiveOwnerDeliveryService } from "../ExecutiveOwnerDeliveryService.
 
 import { ExecutiveOwnerConversationService } from "../ExecutiveOwnerConversationService.js";
 
+import { ExecutiveOwnerInterventionService } from "../ExecutiveOwnerInterventionService.js";
+
 const router = Router();
+router.get("/owner-interventions",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(ExecutiveOwnerInterventionService.list(req.organizationId,actor));}
+ catch(e:unknown){
+  if(e instanceof Error&&e.message==="OWNER_REQUIRED")return res.status(403).json({error:"Acesso exclusivo do proprietário ativo."});
+  return res.status(500).json({error:"Propostas de intervenção indisponíveis."});
+ }
+});
+router.post("/owner-interventions/draft",requireRole("owner"),(req:AuthRequest,res):any=>{
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{
+  const result=ExecutiveOwnerInterventionService.createDraft(req.organizationId,actor,req.body);
+  return res.status(result.created?201:200).json(result);
+ }catch(e:unknown){
+  const code=e instanceof Error?e.message:"";
+  if(code==="OWNER_REQUIRED")return res.status(403).json({error:"Acesso exclusivo do proprietário ativo."});
+  if(code==="INVALID_PROPOSAL")return res.status(400).json({error:"Confirme os dados e a criação do rascunho compartilhável."});
+  if(code==="STALE_PROPOSAL")return res.status(409).json({error:"As evidências mudaram. Atualize as propostas antes de criar."});
+  if(code==="MISSION_LAYER_DISABLED")return res.status(409).json({error:"O módulo de missões está desativado."});
+  return res.status(500).json({error:"Não foi possível criar o rascunho."});
+ }
+});
 // Confidential report queries are a separate, owner-only read path. Do not
 // expose this context to the generic advisor, WhatsApp or external LLMs.
 router.post("/owner-conversation",requireRole("owner"),(req:AuthRequest,res):any=>{

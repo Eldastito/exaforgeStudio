@@ -44,6 +44,7 @@ export const NAV_CATALOG: NavEntry[] = [
   { viewMode: 'saude', label: 'Central de Saúde', group: 'ia', visible: c => c.canAccessModule('saude_negocio') },
   { viewMode: 'insights', label: 'Insights', group: 'ia', visible: always },
   { viewMode: 'missoes', label: 'Missões', group: 'operacao', visible: c => c.missionLayerEnabled },
+  { viewMode: 'minhas_intervencoes', label: 'Minhas Intervenções', group: 'operacao', visible: c => c.missionLayerEnabled && c.isModuleEnabled('diretor') },
   { viewMode: 'kanban', label: 'Atendimento', group: 'vendas', visible: always },
   { viewMode: 'rie', label: 'Revenue Intelligence', group: 'ia', visible: mod('rie') },
   { viewMode: 'studio', label: 'Estúdio de Criação', group: 'marketing', visible: mod('estudio') },

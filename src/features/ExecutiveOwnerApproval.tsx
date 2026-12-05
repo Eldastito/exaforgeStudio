@@ -3,7 +3,7 @@ import {apiFetch,currentOrgId} from '@/src/lib/api';
 import {Button} from '@/src/components/ui/button';
 import type {ExecutiveOwnerInterventionGovernanceService as G} from '@/src/server/ExecutiveOwnerInterventionGovernanceService';
 type Detail=NonNullable<ReturnType<typeof G.detail>>;
-type People=ReturnType<typeof G.responsibles>;
+type People=ReturnType<typeof G.eligibleResponsibles>;
 const base='/api/executive/owner-interventions';
 export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{orgId:string;missionId:string;allowed:()=>boolean;onApproved:()=>void}){
  const [detail,setDetail]=useState<Detail|null>(null);
@@ -17,10 +17,10 @@ export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{org
  const valid=()=>currentOrgId()===orgId&&allowed();
  const endpoint=base+'/'+encodeURIComponent(missionId);
  async function load(signal?:AbortSignal){
-  const [a,b]=await Promise.all([apiFetch(endpoint+'/governance',{cache:'no-store',signal}),apiFetch(base+'/responsibles',{cache:'no-store',signal})]);
+  const [a,b]=await Promise.all([apiFetch(endpoint+'/governance',{cache:'no-store',signal}),apiFetch(endpoint+'/responsibles',{cache:'no-store',signal})]);
   if(!a.ok||!b.ok)throw Error('Não foi possível consultar a governança.');
   const d=await a.json() as Detail,p=await b.json() as People;
-  if(!d.mission||d.mission.id!==missionId||!Array.isArray(p.items))throw Error('Resposta inválida.');
+  if(!d.mission||d.mission.id!==missionId||!Array.isArray(p.items)||!p.scope||!['unknown','network','store'].includes(p.scope.kind)||d.scope?.kind!==p.scope.kind||d.scope?.storeId!==p.scope.storeId)throw Error('Resposta inválida.');
   if(valid()&&!signal?.aborted){setDetail(d);setPeople(p);setResponsibleId('');setDeadline('');setConfirmed(false);}
  }
  useEffect(()=>{
@@ -55,16 +55,18 @@ export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{org
  <div className="flex gap-2 justify-between items-center flex-wrap"><strong className="text-sm">Aprovação e delegação</strong><Button size="sm" variant="outline" disabled={busy} onClick={refresh}>Atualizar governança</Button></div>
  {detail&&people&&<>
  <p className="text-sm">Missão: {detail.mission.title} · {detail.mission.humanStatus}</p>
+ <p className="text-sm">Escopo: {people.scope.kind==='network'?'Rede':people.scope.kind==='store'?(people.scope.storeName||'Unidade indisponível'):'Não comprovado'}{people.scope.kind==='store'&&!people.scope.storeActive?' (inativa ou indisponível)':''}</p>
  {approval?<div className="text-sm space-y-1">
  <p>Aprovada em {new Date(approval.approved_at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</p>
- <p>Responsável: {people.items.find(p=>p.id===approval.responsible_id)?.name||'Usuário fora da lista atual'}</p>
+ <p>Responsável: {people.assigned?.id===approval.responsible_id?(people.assigned.name||'Usuário sem nome'):'Usuário indisponível'}</p>
  <p>Prazo: {approval.deadline.split('-').reverse().join('/')}</p>
- {(!detail.approvalConsistent||!detail.responsibleActive)&&<p role="alert" className="text-amber-300">Aprovação exige revisão: responsável inativo ou contrato divergente.</p>}
+ {(!detail.approvalConsistent||!detail.responsibleActive||!detail.scopeAuthorized)&&<p role="alert" className="text-amber-300">Aprovação exige revisão: responsável inativo, escopo não autorizado ou contrato divergente.</p>}
  <p className="text-xs text-zinc-400">A aprovação não comprova execução ou resultado.</p>
  </div>:detail.mission.status==='draft'&&detail.mission.autonomyLevel==='off'&&people.missionLayerEnabled?<div className="space-y-2">
- <p className="text-xs text-zinc-400">Confirme o escopo operacional com o responsável. A delegação não envia notificações nem concede acesso adicional.</p>
- <label className="block text-sm">Responsável ativo<select className="block w-full rounded border border-zinc-600 bg-zinc-900 p-2" value={responsibleId} disabled={busy} onChange={e=>{setResponsibleId(e.target.value);setConfirmed(false);}}><option value="">Selecione</option>{people.items.map(p=><option key={p.id} value={p.id}>{p.name||'Usuário sem nome'} ({p.role})</option>)}</select></label>
- {people.truncated&&<p className="text-xs text-amber-300">Lista limitada a 500 usuários ativos.</p>}
+ <p className="text-xs text-zinc-400">Somente responsáveis elegíveis para este escopo são exibidos. A delegação não envia notificações nem concede acesso adicional.</p>
+ {people.items.length===0&&<p role="alert" className="text-sm text-amber-300">Nenhum responsável elegível. Confira as lotações, a unidade e o escopo de origem antes de aprovar.</p>}
+ <label className="block text-sm">Responsável elegível<select className="block w-full rounded border border-zinc-600 bg-zinc-900 p-2" value={responsibleId} disabled={busy} onChange={e=>{setResponsibleId(e.target.value);setConfirmed(false);}}><option value="">Selecione</option>{people.items.map(p=><option key={p.id} value={p.id}>{p.name||'Usuário sem nome'} ({p.role})</option>)}</select></label>
+ {people.truncated&&<p className="text-xs text-amber-300">Lista limitada a 500 responsáveis elegíveis.</p>}
  <label className="block text-sm">Prazo<input className="block rounded border border-zinc-600 bg-zinc-900 p-2" type="date" min={people.today} value={deadline} disabled={busy} onChange={e=>{setDeadline(e.target.value);setConfirmed(false);}}/></label>
  <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo a aprovação formal e a atribuição para planejamento humano, sem execução automática.</label>
  <Button disabled={busy||!confirmed||!responsibleId||!deadline||deadline<people.today} onClick={approve}>{busy?'Registrando...':'Aprovar e delegar'}</Button>

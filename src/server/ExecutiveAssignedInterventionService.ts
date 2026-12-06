@@ -1,4 +1,5 @@
 import db from "./db.js";
+import {readDelivery} from "./ExecutiveInterventionDeliveryRead.js";
 import {readInterventionReceipt} from "./ExecutiveInterventionReceiptRead.js";
 import {readInterventionExecutionStart} from "./ExecutiveInterventionExecutionRead.js";
 import {readInterventionProgress} from "./ExecutiveInterventionProgressRead.js";
@@ -22,7 +23,7 @@ function project(orgId:string,actorId:string,a:Assignment,includeHistory=false){
  if(!Scope.eligible(orgId,actorId,scope))return null;
  // Deliberate allowlist. Never return report data, evidence digest, financial
  // metrics, other users, approval actor, confidence or internal runtime state.
- return {missionId:m.id,title:m.title,description:m.description,successCriterion:m.desiredState,deadline:a.deadline,assignedAt:a.approved_at,acknowledgedAt:readInterventionReceipt(orgId,m.id,actorId,a.approved_at),startedAt:readInterventionExecutionStart(orgId,m.id,actorId,a.approved_at),progress:readInterventionProgress(orgId,m.id,actorId,a.approved_at,includeHistory),
+ return {missionId:m.id,title:m.title,description:m.description,successCriterion:m.desiredState,deadline:a.deadline,assignedAt:a.approved_at,acknowledgedAt:readInterventionReceipt(orgId,m.id,actorId,a.approved_at),startedAt:readInterventionExecutionStart(orgId,m.id,actorId,a.approved_at),progress:readInterventionProgress(orgId,m.id,actorId,a.approved_at,includeHistory),delivery:readDelivery(orgId,m.id,actorId,a.approved_at,includeHistory),
   scope:{kind:scope.kind,storeName:scope.storeName},missionStatus:m.status,humanStatus:m.humanStatus,
   closed:["achieved","failed","cancelled"].includes(m.status)};
 }

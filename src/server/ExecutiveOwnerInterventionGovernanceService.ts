@@ -1,4 +1,5 @@
 import db from "./db.js";
+import {readDelivery} from "./ExecutiveInterventionDeliveryRead.js";
 import {buildMobilization} from "./ExecutiveInterventionMobilization.js";
 import {readInterventionReceipt} from "./ExecutiveInterventionReceiptRead.js";
 import {readInterventionExecutionStart} from "./ExecutiveInterventionExecutionRead.js";
@@ -71,7 +72,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
     responsible:approved?{id:l.responsible_id,name:l.responsible_name,active:l.responsible_status==="active"}:null,
     deadline:due,daysRemaining,dueState,state,needsReview,closed,approvalConsistent:consistent,scope,scopeAuthorized,acknowledgedAt:l.responsible_id&&l.approved_at?readInterventionReceipt(orgId,l.mission_id,l.responsible_id,l.approved_at):null,
     startedAt:l.responsible_id&&l.approved_at?readInterventionExecutionStart(orgId,l.mission_id,l.responsible_id,l.approved_at):null,
-    progress:l.responsible_id&&l.approved_at?readInterventionProgress(orgId,l.mission_id,l.responsible_id,l.approved_at):null};
+    progress:l.responsible_id&&l.approved_at?readInterventionProgress(orgId,l.mission_id,l.responsible_id,l.approved_at):null,delivery:l.responsible_id&&l.approved_at?readDelivery(orgId,l.mission_id,l.responsible_id,l.approved_at):null};
   });
   const counts={listed:items.length,awaitingApproval:items.filter(i=>i.state==="awaiting_approval").length,
    approved:items.filter(i=>i.approved).length,readyForPlanning:items.filter(i=>i.state==="ready_for_human_planning").length,
@@ -140,6 +141,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
    acknowledgedAt:approved?readInterventionReceipt(orgId,missionId,approved.responsible_id,approved.approved_at):null,
    startedAt:approved?readInterventionExecutionStart(orgId,missionId,approved.responsible_id,approved.approved_at):null,
    progress:approved?readInterventionProgress(orgId,missionId,approved.responsible_id,approved.approved_at,true):null,
+   delivery:approved?readDelivery(orgId,missionId,approved.responsible_id,approved.approved_at,true):null,
    runtime:MissionRuntimeService.runtime(orgId,missionId),
    limitations:["A aprovação autoriza o planejamento humano, não comandos automáticos.","Estado da missão não comprova execução ou impacto.","Alterações posteriores de responsável, prazo ou autonomia exigem revisão da aprovação."]};
  }

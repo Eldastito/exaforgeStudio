@@ -33,7 +33,7 @@ export class ExecutiveInterventionProgressService{
    if(item.assignedAt!==v.assignedAt)throw Error("ASSIGNMENT_CHANGED");
    if(!item.startedAt)throw Error("EXECUTION_START_REQUIRED");
    if(item.startedAt!==v.startedAt)throw Error("EXECUTION_START_CHANGED");
-   if(item.missionStatus!=="ready")throw Error("INVALID_EXECUTION_STATE");
+   if(item.missionStatus!=="ready"||!item.delivery||!["not_submitted","correction_requested"].includes(item.delivery.state))throw Error("INVALID_EXECUTION_STATE");
    ensure();
    const key=[orgId,missionId,actorId,item.assignedAt,item.startedAt];
    const prior=db.prepare("SELECT sequence,request_id,kind,recorded_at FROM executive_intervention_progress_events WHERE organization_id=? AND mission_id=? AND responsible_id=? AND assigned_at=? AND started_at=? AND request_id=?").get(...key,requestId) as EventRow|undefined;

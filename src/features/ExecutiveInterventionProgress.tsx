@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {apiFetch,currentOrgId} from '@/src/lib/api';
 import {Button} from '@/src/components/ui/button';
+import {ExecutiveDeliveryCycle} from './ExecutiveDeliveryCycle';
 import type {ExecutiveAssignedInterventionService as Assigned} from '@/src/server/ExecutiveAssignedInterventionService';
 import type {ProgressKind} from '@/src/server/ExecutiveInterventionProgressService';
 type Item=NonNullable<ReturnType<typeof Assigned.detail>>;
@@ -69,10 +70,10 @@ export function AssignedInterventionProgress({orgId,missionId,assignedAt,started
  {message&&<p role="status" className="text-sm text-emerald-300">{message}</p>}
  {!detail&&!error&&<p className="text-xs text-zinc-400">Consultando histórico...</p>}
  <Button size="sm" variant="outline" disabled={busy} onClick={()=>setRevision(n=>n+1)}>Atualizar histórico</Button>
- {detail&&p&&<><InterventionProgressHistory progress={p}/>{!detail.closed&&detail.missionStatus==='ready'&&<div className="space-y-2">
+ {detail&&p&&<><InterventionProgressHistory progress={p}/>{!detail.closed&&detail.missionStatus==='ready'&&!!detail.delivery&&['not_submitted','correction_requested'].includes(detail.delivery.state)&&<div className="space-y-2">
  <label className="block text-sm">Atualização<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" disabled={busy} value={choice??''} onChange={e=>{setChoice((e.target.value||null) as ProgressKind|null);setConfirmed(false);}}><option value="">Selecione</option>{options.map(k=><option key={k} value={k}>{actions[k]}</option>)}</select></label>
  {choice&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo que esta declaração corresponde à situação atual.</label>}
  <Button disabled={busy||!choice||!confirmed} onClick={()=>{void record();}}>{busy?'Registrando...':choice?actions[choice]:'Registrar atualização'}</Button>
- </div>}</>}
+ </div>}{detail.delivery&&<ExecutiveDeliveryCycle orgId={orgId} missionId={missionId} assignedAt={assignedAt} startedAt={startedAt} data={detail.delivery} owner={false} enabled={!detail.closed&&detail.missionStatus==='ready'&&!p.blocked} allowed={valid} onUpdated={()=>{setRevision(n=>n+1);onUpdated();}}/>}</>}
  </section>;
 }

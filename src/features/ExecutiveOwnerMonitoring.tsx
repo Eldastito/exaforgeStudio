@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {apiFetch,currentOrgId} from '@/src/lib/api';
 import {Button} from '@/src/components/ui/button';
 import {ExecutiveOwnerApproval} from './ExecutiveOwnerApproval';
+import {ExecutiveOwnerMobilization} from './ExecutiveOwnerMobilization';
 import type {ExecutiveOwnerInterventionGovernanceService as G} from '@/src/server/ExecutiveOwnerInterventionGovernanceService';
 type Snapshot=ReturnType<typeof G.monitoring>;
 type Item=Snapshot['items'][number];
@@ -74,6 +75,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  <h5 className="text-sm font-semibold">Início declarado da execução</h5>
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">{([['Início registrado',executionCounts.started],['Recebidas sem início declarado',executionCounts.awaiting],['Sem início — revisar',executionCounts.review],['Encerradas sem início',executionCounts.closed]] as [string,number][]).map(([label,n])=><div key={label} className="rounded border border-zinc-700 p-2"><p className="text-xs text-zinc-400">{label}</p><p className="text-xl font-semibold">{n}</p></div>)}</div>
  <p className="text-xs text-zinc-400">Início registrado é declaração histórica, não comprovação de atividade em andamento ou conclusão.</p>
+ <ExecutiveOwnerMobilization data={snapshot.mobilization}/>
  <div className="grid gap-2 md:grid-cols-4">
  <label className="text-sm">Situação<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={state} onChange={e=>setState(e.target.value)}><option value="all">Todas</option>{Object.entries(stateLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label className="text-sm">Prazo<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={due} onChange={e=>setDue(e.target.value)}><option value="all">Todos</option>{Object.entries(dueLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>

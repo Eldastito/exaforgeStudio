@@ -1,0 +1,20 @@
+import db from "./db.js";
+import {readInterventionExecutionStart} from "./ExecutiveInterventionExecutionRead.js";
+export type DeliveryKind="submitted"|"correction_requested"|"validated"|"impact_assessed";
+type Row={sequence:number;kind:DeliveryKind;note:string;recorded_at:string;actor_id:string;request_id:string};
+export function ensureDelivery(){
+ db.exec(`CREATE TABLE IF NOT EXISTS executive_intervention_delivery_events(
+ organization_id TEXT NOT NULL,mission_id TEXT NOT NULL,responsible_id TEXT NOT NULL,assigned_at TEXT NOT NULL,started_at TEXT NOT NULL,
+ sequence INTEGER NOT NULL,kind TEXT NOT NULL,note TEXT NOT NULL,recorded_at TEXT NOT NULL,actor_id TEXT NOT NULL,request_id TEXT NOT NULL,
+ PRIMARY KEY(organization_id,mission_id,responsible_id,assigned_at,started_at,sequence),
+ UNIQUE(organization_id,mission_id,responsible_id,assigned_at,started_at,request_id));`);
+}
+export function readDelivery(org:string,mission:string,responsible:string,assigned:string,history=false){
+ const started=readInterventionExecutionStart(org,mission,responsible,assigned);
+ if(!started)return null;
+ const exists=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='executive_intervention_delivery_events'").get();
+ const rows=exists?db.prepare("SELECT sequence,kind,note,recorded_at,actor_id,request_id FROM executive_intervention_delivery_events WHERE organization_id=? AND mission_id=? AND responsible_id=? AND assigned_at=? AND started_at=? ORDER BY sequence DESC LIMIT 101").all(org,mission,responsible,assigned,started) as Row[]:[];
+ const latest=rows[0];
+ const state=latest?.kind??"not_submitted";
+ return {sequence:latest?.sequence??0,state,lastAt:latest?.recorded_at??null,history:history?rows.slice(0,100).reverse().map(r=>({sequence:r.sequence,kind:r.kind,note:r.note,recordedAt:r.recorded_at})):[],truncated:history&&rows.length>100};
+}

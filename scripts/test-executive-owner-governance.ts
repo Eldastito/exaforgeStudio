@@ -240,11 +240,15 @@ async function main(){
   assert.equal(Assigned.detail(a,admin,id)?.progress?.sequence,0);
   assert.equal(G.detail(a,owner,id)?.progress?.blocked,false);
   assert.deepEqual(G.monitoring(a,owner).items[0].progress?.history,[]);
-  const progressRequest={confirmUpdate:true,assignedAt:assigned.assignedAt,startedAt:started.startedAt,expectedSequence:0,requestId:"progress-fixture-0001",kind:"impediment_reported"};
+  const progressRequest={confirmUpdate:true,assignedAt:assigned.assignedAt,startedAt:started.startedAt,expectedSequence:0,requestId:"progress-fixture-0001",kind:"impediment_reported",note:"Necessário apoio para acessar o registro de teste."};
   assert.throws(()=>Progress.record(a,owner,id,progressRequest),/INTERVENTION_NOT_FOUND/);
   assert.equal(Progress.record(a,admin,id,progressRequest).created,true);
   assert.equal(Progress.record(a,admin,id,progressRequest).created,false);
   assert.equal(Assigned.detail(a,admin,id)?.progress?.blocked,true);
+  assert.equal(G.detail(a,owner,id)?.progress?.history[0]?.note,progressRequest.note);
+  assert.throws(()=>Progress.record(a,admin,id,{...progressRequest,note:"Conteúdo alterado"}),/PROGRESS_REQUEST_CONFLICT/);
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0]?.kind,"support_needed");
   const deliveryRequest={confirm:true,assignedAt:assigned.assignedAt,startedAt:started.startedAt,expectedSequence:0,requestId:"delivery-fixture-0001",kind:"submitted",note:"Revisão documentada no registro de teste."};
   assert.throws(()=>Delivery.record(a,admin,id,deliveryRequest,false),/DELIVERY_UNAVAILABLE/);
   assert.throws(()=>Progress.record(a,admin,id,{...progressRequest,requestId:"progress-fixture-0002",expectedSequence:1,kind:"progress_reported"}),/INVALID_PROGRESS_TRANSITION/);
@@ -253,6 +257,8 @@ async function main(){
   assert.equal(Delivery.record(a,admin,id,deliveryRequest,false).created,true);
   assert.equal(Delivery.record(a,admin,id,deliveryRequest,false).created,false);
   assert.equal(Assigned.detail(a,admin,id)?.delivery?.state,"submitted");
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0]?.kind,"validation_pending");
   assert.throws(()=>Delivery.record(a,admin,id,{...deliveryRequest,kind:"validated",expectedSequence:1},true),/OWNER_REQUIRED/);
   assert.equal(Delivery.record(a,owner,id,{...deliveryRequest,kind:"correction_requested",expectedSequence:1,requestId:"delivery-fixture-0002"},true).created,true);
   assert.equal(Delivery.record(a,admin,id,{...deliveryRequest,expectedSequence:2,requestId:"delivery-fixture-0003"},false).created,true);
@@ -260,6 +266,8 @@ async function main(){
   assert.equal(Delivery.record(a,owner,id,{...deliveryRequest,kind:"impact_assessed",expectedSequence:4,requestId:"delivery-fixture-0005"},true).created,true);
   assert.equal(G.detail(a,owner,id)?.delivery?.state,"impact_assessed");
   assert.equal(G.detail(a,owner,id)?.delivery?.history.length,5);
+  assert.equal(A.list(a,owner).items.some(x=>x.kind==="validation_pending"),false);
+  db.prepare("DELETE FROM executive_owner_intervention_alerts WHERE organization_id=? AND mission_id=? AND kind IN ('support_needed','validation_pending')").run(a,id);
   assert.equal(G.monitoring(b,other).items.length,0);
   assert.throws(()=>Progress.record(a,admin,id,{...progressRequest,requestId:"progress-fixture-0004",expectedSequence:2,kind:"progress_reported"}),/INVALID_EXECUTION_STATE/);
   const mobilization=G.monitoring(a,owner).mobilization;

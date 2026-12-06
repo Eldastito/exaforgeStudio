@@ -10,6 +10,7 @@ import { ExecutiveStockEvidenceService } from "./ExecutiveStockEvidenceService.j
 
 import { ExecutiveCustomerEvidenceService } from "./ExecutiveCustomerEvidenceService.js";
 
+import {readInterventionOutcomeSummary} from "./ExecutiveInterventionOutcomeSummary.js";
 import { diagnoseOwnerReport } from "./ExecutiveOwnerDiagnosisService.js";
 
 const pillars = ["commercial", "operations", "finance"] as const;
@@ -38,7 +39,7 @@ export function composeExecutiveOwnerReport(snapshot: ExecutiveSnapshot) {
     limitations: [
       "Indicadores usam a janela original de cada fonte; não representam necessariamente os últimos sete dias.",
       "Ausência de sinais não comprova ausência de problemas; fontes podem estar incompletas.",
-      "Indicadores semanais por loja estão no bloco retailWeekly; conciliação completa e entrega automática ainda não integradas.",
+      "Indicadores semanais por loja estão no bloco retailWeekly; conciliação completa ainda depende da cobertura das fontes.",
       "Recomendações são propostas para validação humana, não ações executadas.",
     ],
     sections,
@@ -53,6 +54,6 @@ export class ExecutiveOwnerReportService {
     const report = composeExecutiveOwnerReport(ExecutiveBusinessSnapshotService.read(orgId, { includeMoney: true }));
     const now = new Date();
     const evidence = { retailWeekly: ExecutiveRetailWeeklyService.read(orgId, now), sellerEvidence: ExecutiveSellerEvidenceService.read(orgId, now), commissionEvidence: ExecutiveCommissionEvidenceService.read(orgId, now), stockEvidence: ExecutiveStockEvidenceService.read(orgId, now), customerEvidence: ExecutiveCustomerEvidenceService.read(orgId, now) };
-    return { ...report, ...evidence, diagnosis: diagnoseOwnerReport(evidence) };
+    return { ...report, ...evidence, diagnosis: diagnoseOwnerReport(evidence), interventionOutcomes:readInterventionOutcomeSummary(orgId) };
   }
 }

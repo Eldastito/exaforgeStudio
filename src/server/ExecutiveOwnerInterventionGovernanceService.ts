@@ -1,4 +1,5 @@
 import db from "./db.js";
+import {buildMobilization} from "./ExecutiveInterventionMobilization.js";
 import {readInterventionReceipt} from "./ExecutiveInterventionReceiptRead.js";
 import {readInterventionExecutionStart} from "./ExecutiveInterventionExecutionRead.js";
 import { logAuthEvent } from "./auditLog.js";
@@ -75,7 +76,8 @@ export class ExecutiveOwnerInterventionGovernanceService{
    overdue:items.filter(i=>i.dueState==="overdue").length,dueToday:items.filter(i=>i.dueState==="due_today").length,
    dueSoon:items.filter(i=>i.dueState==="due_soon").length,needsReview:items.filter(i=>i.needsReview).length,
    closedUnverified:items.filter(i=>i.closed).length};
-  return {today,generatedAt:new Date().toISOString(),missionLayerEnabled:enabled,items,counts,truncated:links.length>500,
+  const generatedAt=new Date().toISOString();
+  return {today,generatedAt,missionLayerEnabled:enabled,items,counts,truncated:links.length>500,mobilization:buildMobilization(items,generatedAt,links.length>500),
    limitations:["Leitura das últimas 500 vinculações; contagens apenas dos registros listados.","Prazo em dias corridos no fuso de São Paulo; vencimento próximo significa até dois dias.","O início registrado é uma declaração do responsável, não uma comprovação de trabalho realizado ou impacto. Nenhum alerta externo é enviado por esta consulta.","Responsáveis inativos ou contratos divergentes exigem revisão humana."]};
  }
  static responsibles(orgId:string,actorId:string){

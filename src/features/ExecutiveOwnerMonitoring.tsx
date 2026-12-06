@@ -20,6 +20,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  const [scopeFilter,setScopeFilter]=useState('all');
  const [receiptFilter,setReceiptFilter]=useState('all');
  const [executionFilter,setExecutionFilter]=useState('all');
+ const [blockedOnly,setBlockedOnly]=useState(false);
  const [expanded,setExpanded]=useState<string|null>(null);
  const valid=()=>currentOrgId()===orgId&&allowed();
  async function load(signal?:AbortSignal){
@@ -32,7 +33,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  }
  useEffect(()=>{
   const c=new AbortController();
-  setSnapshot(null);setError('');setExpanded(null);setState('all');setDue('all');setPerson('all');setScopeFilter('all');setReceiptFilter('all');setExecutionFilter('all');
+  setSnapshot(null);setError('');setExpanded(null);setState('all');setDue('all');setPerson('all');setScopeFilter('all');setReceiptFilter('all');setExecutionFilter('all');setBlockedOnly(false);
   load(c.signal).catch(()=>{if(valid()&&!c.signal.aborted)setError('Monitoramento indisponível.');});
   return()=>c.abort();
  },[orgId]);
@@ -53,7 +54,8 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  const receiptCounts={confirmed:(snapshot?.items??[]).filter(i=>receiptState(i)==='confirmed').length,pending:(snapshot?.items??[]).filter(i=>receiptState(i)==='pending').length,review:(snapshot?.items??[]).filter(i=>receiptState(i)==='review_required').length,closed:(snapshot?.items??[]).filter(i=>receiptState(i)==='closed_without_receipt').length};
  const executionState=(i:Item)=>!i.approved?'not_applicable':i.startedAt?'started':i.closed?'closed_without_start':i.needsReview?'review_required':i.acknowledgedAt?'awaiting_start':'awaiting_receipt';
  const executionCounts={started:(snapshot?.items??[]).filter(i=>executionState(i)==='started').length,awaiting:(snapshot?.items??[]).filter(i=>executionState(i)==='awaiting_start').length,review:(snapshot?.items??[]).filter(i=>executionState(i)==='review_required').length,closed:(snapshot?.items??[]).filter(i=>executionState(i)==='closed_without_start').length};
- const filtered=(snapshot?.items??[]).filter(i=>(executionFilter==='all'||executionState(i)===executionFilter)&&(receiptFilter==='all'||receiptState(i)===receiptFilter)&&(scopeFilter==='all'||scopeKey(i)===scopeFilter)&&(state==='all'||i.state===state)&&(due==='all'||i.dueState===due)&&(person==='all'||(person==='unassigned'?!i.responsible:i.responsible?.id===person)));
+ const blockedCount=(snapshot?.items??[]).filter(i=>!i.closed&&!i.needsReview&&i.progress?.blocked).length;
+ const filtered=(snapshot?.items??[]).filter(i=>(!blockedOnly||(!i.closed&&!i.needsReview&&i.progress?.blocked))&&(executionFilter==='all'||executionState(i)===executionFilter)&&(receiptFilter==='all'||receiptState(i)===receiptFilter)&&(scopeFilter==='all'||scopeKey(i)===scopeFilter)&&(state==='all'||i.state===state)&&(due==='all'||i.dueState===due)&&(person==='all'||(person==='unassigned'?!i.responsible:i.responsible?.id===person)));
  const priority=(i:Item)=>i.needsReview?0:i.dueState==='overdue'?1:i.dueState==='due_today'?2:i.dueState==='due_soon'?3:i.closed?5:4;
  filtered.sort((a,b)=>priority(a)-priority(b)||(a.daysRemaining??Infinity)-(b.daysRemaining??Infinity)||a.missionId.localeCompare(b.missionId));
  return <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-3">
@@ -76,6 +78,8 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">{([['Início registrado',executionCounts.started],['Recebidas sem início declarado',executionCounts.awaiting],['Sem início — revisar',executionCounts.review],['Encerradas sem início',executionCounts.closed]] as [string,number][]).map(([label,n])=><div key={label} className="rounded border border-zinc-700 p-2"><p className="text-xs text-zinc-400">{label}</p><p className="text-xl font-semibold">{n}</p></div>)}</div>
  <p className="text-xs text-zinc-400">Início registrado é declaração histórica, não comprovação de atividade em andamento ou conclusão.</p>
  <ExecutiveOwnerMobilization data={snapshot.mobilization}/>
+ <p className="text-sm">Impedimentos ativos declarados em atribuições vigentes consultadas: <strong>{blockedCount}</strong></p>
+ <label className="flex gap-2 text-sm"><input type="checkbox" checked={blockedOnly} onChange={e=>setBlockedOnly(e.target.checked)}/>Mostrar somente impedimentos ativos em atribuições vigentes</label>
  <div className="grid gap-2 md:grid-cols-4">
  <label className="text-sm">Situação<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={state} onChange={e=>setState(e.target.value)}><option value="all">Todas</option>{Object.entries(stateLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  <label className="text-sm">Prazo<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={due} onChange={e=>setDue(e.target.value)}><option value="all">Todos</option>{Object.entries(dueLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
@@ -95,6 +99,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  <p className={i.dueState==='overdue'?'text-red-300 text-sm':i.dueState==='due_today'||i.dueState==='due_soon'?'text-amber-300 text-sm':'text-sm'}>{dueLabels[i.dueState]||i.dueState}{i.deadline?' · '+fmt(i.deadline):''}{i.dueState!=='not_applicable'&&i.daysRemaining!==null?' · '+(i.daysRemaining<0?Math.abs(i.daysRemaining)+' dia(s) de atraso':i.daysRemaining+' dia(s) restantes'):''}</p>
  {i.approved&&<p className={i.acknowledgedAt?'text-sm text-emerald-300':'text-sm text-zinc-400'}>{i.acknowledgedAt?'Ciência registrada em '+new Date(i.acknowledgedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):i.closed?'Encerrada sem confirmação registrada':i.needsReview?'Sem confirmação — verificar autorização ou contrato':'Aguardando confirmação de recebimento'}</p>}
  {i.approved&&<p className={i.startedAt?'text-sm text-emerald-300':'text-sm text-zinc-400'}>{i.startedAt?'Início declarado em '+new Date(i.startedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Sem início declarado registrado'}</p>}
+ {i.progress?.lastEvent&&<p className={i.progress.blocked?'text-sm text-amber-300':'text-xs text-zinc-400'}>{i.progress.blocked?'Último estado declarado: impedimento':'Última atualização de progresso registrada'} · {new Date(i.progress.lastEvent.recordedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{i.closed||i.needsReview?' (histórico — revisar estado atual)':''}</p>}
  {i.needsReview&&<p className="text-sm text-amber-300">Verifique o contrato, a aprovação ou a disponibilidade do responsável.</p>}
  {i.missionStatus!=='unavailable'&&<Button size="sm" variant="outline" onClick={()=>setExpanded(expanded===i.missionId?null:i.missionId)}>{expanded===i.missionId?'Fechar governança':'Consultar governança'}</Button>}
  {expanded===i.missionId&&<div key={i.missionId}><ExecutiveOwnerApproval orgId={orgId} missionId={i.missionId} allowed={allowed} onApproved={()=>{void refresh();}}/></div>}

@@ -7,7 +7,7 @@ import {logAuthEvent} from "./auditLog.js";
 export class ExecutiveInterventionDeliveryCycle{
  static record(org:string,actor:string,mission:string,input:unknown,owner:boolean){
   const v=input as {kind?:unknown;note?:unknown;confirm?:unknown;assignedAt?:unknown;startedAt?:unknown;expectedSequence?:unknown;requestId?:unknown}|null;
-  if(!v||v.confirm!==true||typeof v.note!=="string"||v.note.trim().length<10||v.note.length>2000||typeof v.requestId!=="string"||!/^[A-Za-z0-9_-]{16,128}$/.test(v.requestId)||typeof v.expectedSequence!=="number"||!Number.isSafeInteger(v.expectedSequence)||v.expectedSequence<0||typeof v.assignedAt!=="string"||typeof v.startedAt!=="string"||(owner?!["correction_requested","validated","impact_assessed"].includes(String(v.kind)):v.kind!=="submitted"))throw Error("DELIVERY_INVALID");
+  if(!v||v.confirm!==true||typeof v.note!=="string"||v.note.trim().length<10||v.note.length>2000||typeof v.requestId!=="string"||!/^[A-Za-z0-9_-]{16,128}$/.test(v.requestId)||typeof v.expectedSequence!=="number"||!Number.isSafeInteger(v.expectedSequence)||v.expectedSequence<0||typeof v.assignedAt!=="string"||typeof v.startedAt!=="string"||(owner?typeof v.kind!=="string"||!["correction_requested","validated","impact_assessed"].includes(v.kind):v.kind!=="submitted"))throw Error("DELIVERY_INVALID");
   const kind=v.kind as DeliveryKind,note=v.note.trim(),requestId=v.requestId,expected=v.expectedSequence;
   return db.transaction(()=>{
    if(!MissionService.isEnabled(org))throw Error("DELIVERY_UNAVAILABLE");
@@ -31,6 +31,7 @@ export class ExecutiveInterventionDeliveryCycle{
    const valid=kind==="submitted"?["not_submitted","correction_requested"].includes(current.state):kind==="impact_assessed"?current.state==="validated":current.state==="submitted";
    if(!valid)throw Error("DELIVERY_CONFLICT");
    const now=new Date().toISOString();
+   if(Date.parse(now)<Date.parse(started)||(current.lastAt&&Date.parse(now)<Date.parse(current.lastAt)))throw Error("DELIVERY_CONFLICT");
    db.prepare("INSERT INTO executive_intervention_delivery_events(organization_id,mission_id,responsible_id,assigned_at,started_at,sequence,kind,note,recorded_at,actor_id,request_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(...key,expected+1,kind,note,now,actor,requestId);
    logAuthEvent(org,actor,mission,"EXECUTIVE_INTERVENTION_DELIVERY_EVENT",{kind,sequence:expected+1,recordedAt:now});
    return {created:true,delivery:readDelivery(org,mission,responsible,assigned,true)};

@@ -234,6 +234,16 @@ async function main(){
   assert.equal(Assigned.list(a,admin).items[0].startedAt,started.startedAt);
   assert.equal(G.detail(a,owner,id)?.startedAt,started.startedAt);
   assert.equal(G.monitoring(a,owner).items[0].startedAt,started.startedAt);
+  const mobilization=G.monitoring(a,owner).mobilization;
+  assert.equal(mobilization.company.approved,1);
+  assert.equal(mobilization.company.receipt.samples,1);
+  assert.equal(mobilization.company.mobilization.samples,1);
+  assert.equal(mobilization.company.totalResponse.samples,1);
+  assert.equal(mobilization.company.totalResponse.meanMinutes,(Date.parse(started.startedAt)-Date.parse(assigned.assignedAt))/60000);
+  assert.equal(mobilization.byScope[0].id,"network");
+  assert.equal(mobilization.byResponsible[0].id,admin);
+  assert.equal(G.monitoring(b,other).mobilization.company.approved,0);
+  assert.equal(G.monitoring(b,other).mobilization.byResponsible.length,0);
   assert.equal(readInterventionExecutionStart(b,id,admin,assigned.assignedAt),null);
   assert.equal(readInterventionExecutionStart(a,id,owner,assigned.assignedAt),null);
   assert.equal(readInterventionExecutionStart(a,id,admin,"2000-01-01T00:00:00.000Z"),null);

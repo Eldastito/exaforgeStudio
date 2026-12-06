@@ -1,4 +1,5 @@
 import { Router } from "express";
+import db from "../db.js";
 import { AuthRequest, requireRole } from "../middleware/auth.js";
 import { ExecutiveAdvisorService } from "../ExecutiveAdvisorService.js";
 import { FalaTuAskService } from "../FalaTuAskService.js";
@@ -37,6 +38,16 @@ function interventionGovernanceError(res:any,e:unknown){
  if(code==="MISSION_LAYER_DISABLED"||code==="INVALID_MISSION_STATE"||code==="ALREADY_APPROVED")return res.status(409).json({error:"A intervenção não pode ser aprovada neste estado. Atualize a consulta."});
  return res.status(500).json({error:"Governança da intervenção indisponível."});
 }
+router.use((req:AuthRequest,res,next)=>{
+ if(!/^\/owner-(?:report|history|schedule|delivery|conversation|interventions)(?:\/|$)/.test(req.path))return next();
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string"||!actor)return res.status(401).json({error:"Unauthorized"});
+ try{
+  if(!db.prepare("SELECT 1 FROM users u JOIN organization_settings o ON o.organization_id=u.organization_id WHERE u.organization_id=? AND u.id=? AND u.role='owner' AND u.global_status='active' AND o.status='active'").get(req.organizationId,actor))return res.status(403).json({error:"Acesso restrito ao proprietário ativo."});
+  return next();
+ }catch{return res.status(500).json({error:"Autorização indisponível."});}
+});
 router.post("/owner-interventions/:id/delivery",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");
  const actor=req.user?.userId||req.user?.id;

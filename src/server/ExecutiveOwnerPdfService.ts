@@ -54,7 +54,14 @@ export function composeOwnerPdf(report:Report) {
   ]));
   add("8. Qualidade e limitações",[
     ...report.limitations,...report.retailWeekly.limitations,...report.sellerEvidence.limitations,...report.commissionEvidence.limitations,...report.stockEvidence.limitations,...crm.limitations,...report.diagnosis.limitations,
-    "Recomendações não foram executadas. Nenhuma tarefa foi atribuída."
+    "As recomendações deste diagnóstico são propostas; consulte os registros de intervenções para acompanhar decisões humanas."
+  ]);
+  const o=report.interventionOutcomes;
+  if(o)add("9. Acompanhamento de intervenções (histórico consultado)",[
+   "Fotografia das últimas 500 aprovações, não um total semanal. Estados históricos declarados; não comprovam execução, autorização atual ou impacto causal.",
+   `Aprovações: ${o.approved} | Inícios: ${o.started} | Impedimentos declarados: ${o.blockedDeclared}`,
+   `Aguardando validação: ${o.submitted} | Correção solicitada: ${o.correctionRequested} | Validadas: ${o.validated} | Resultado avaliado: ${o.impactAssessed}`,
+   "Base parcial: "+(o.truncated?"Sim":"Não sinalizada"),"Sem nomes ou conteúdo das evidências. Avaliação qualitativa não equivale a resultado financeiro comprovado."
   ]);
   return {title:"Relatório de Inteligência Executiva",subtitle:"CONFIDENCIAL | Rede completa | Leitura sob demanda em "+report.generatedAt,sections,footer:"ZapFlow - uso gerencial restrito ao destinatário autorizado. Não constitui demonstração contábil."};
 }

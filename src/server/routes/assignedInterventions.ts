@@ -4,6 +4,7 @@ import {ExecutiveAssignedInterventionService as Assigned} from "../ExecutiveAssi
 import {ExecutiveInterventionReceiptService as Receipt} from "../ExecutiveInterventionReceiptService.js";
 import {ExecutiveInterventionExecutionService as Execution} from "../ExecutiveInterventionExecutionService.js";
 import {ExecutiveInterventionProgressService as Progress} from "../ExecutiveInterventionProgressService.js";
+import {ExecutiveInterventionDeliveryCycle as Delivery} from "../ExecutiveInterventionDeliveryCycle.js";
 const router=Router();
 // Mounted only on protectedApi: verified JWT/cookie, tenant and session guards.
 // Identity is derived exclusively from the authenticated request, never parameters.
@@ -68,5 +69,11 @@ router.post("/:id/progress",(req:AuthRequest,res):any=>{
   if(["INTERVENTION_CLOSED","ASSIGNMENT_CHANGED","EXECUTION_START_REQUIRED","EXECUTION_START_CHANGED","INVALID_EXECUTION_STATE","PROGRESS_REQUEST_CONFLICT","PROGRESS_VERSION_CONFLICT","INVALID_PROGRESS_TRANSITION","INVALID_PROGRESS_TIME","PROGRESS_LIMIT_REACHED"].includes(code))return res.status(409).json({error:"Não foi possível registrar a atualização no estado atual. Consulte a intervenção novamente."});
   return handleError(res,e);
  }
+});
+router.post("/:id/delivery",(req:AuthRequest,res):any=>{
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string"||!actor)return res.status(401).json({error:"Unauthorized"});
+ try{const r=Delivery.record(req.organizationId,actor,String(req.params.id),req.body,false);return res.status(r.created?201:200).json(r);}
+ catch(e:unknown){const code=e instanceof Error?e.message:"";if(code==="DELIVERY_INVALID")return res.status(400).json({error:"Informe uma entrega válida."});if(["DELIVERY_UNAVAILABLE","DELIVERY_CONFLICT"].includes(code))return res.status(409).json({error:"Entrega indisponível no estado atual."});return handleError(res,e);}
 });
 export default router;

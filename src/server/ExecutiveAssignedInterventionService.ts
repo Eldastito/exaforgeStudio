@@ -1,6 +1,7 @@
 import db from "./db.js";
 import {readInterventionReceipt} from "./ExecutiveInterventionReceiptRead.js";
 import {readInterventionExecutionStart} from "./ExecutiveInterventionExecutionRead.js";
+import {readInterventionProgress} from "./ExecutiveInterventionProgressRead.js";
 import {MissionService} from "./MissionService.js";
 import {ExecutiveInterventionScopeService as Scope} from "./ExecutiveInterventionScopeService.js";
 import {validInterventionDeadline} from "./ExecutiveOwnerInterventionGovernanceService.js";
@@ -13,7 +14,7 @@ function authorize(orgId:string,actorId:string){
 function readyTables(){
  return tableExists("executive_owner_intervention_links")&&tableExists("executive_owner_intervention_approvals")&&tableExists("executive_owner_intervention_scopes");
 }
-function project(orgId:string,actorId:string,a:Assignment){
+function project(orgId:string,actorId:string,a:Assignment,includeHistory=false){
  const m=MissionService.get(orgId,a.mission_id);
  if(!m||a.responsible_id!==actorId||m.owner!==actorId||m.deadline!==a.deadline||m.autonomyLevel!=="off"||m.source!=="system_proposed"||!a.approved_at||!validInterventionDeadline(a.deadline,"0001-01-01"))return null;
  if(m.status==="draft")return null;
@@ -21,7 +22,7 @@ function project(orgId:string,actorId:string,a:Assignment){
  if(!Scope.eligible(orgId,actorId,scope))return null;
  // Deliberate allowlist. Never return report data, evidence digest, financial
  // metrics, other users, approval actor, confidence or internal runtime state.
- return {missionId:m.id,title:m.title,description:m.description,successCriterion:m.desiredState,deadline:a.deadline,assignedAt:a.approved_at,acknowledgedAt:readInterventionReceipt(orgId,m.id,actorId,a.approved_at),startedAt:readInterventionExecutionStart(orgId,m.id,actorId,a.approved_at),
+ return {missionId:m.id,title:m.title,description:m.description,successCriterion:m.desiredState,deadline:a.deadline,assignedAt:a.approved_at,acknowledgedAt:readInterventionReceipt(orgId,m.id,actorId,a.approved_at),startedAt:readInterventionExecutionStart(orgId,m.id,actorId,a.approved_at),progress:readInterventionProgress(orgId,m.id,actorId,a.approved_at,includeHistory),
   scope:{kind:scope.kind,storeName:scope.storeName},missionStatus:m.status,humanStatus:m.humanStatus,
   closed:["achieved","failed","cancelled"].includes(m.status)};
 }
@@ -30,7 +31,7 @@ export class ExecutiveAssignedInterventionService{
  static list(orgId:string,actorId:string){
   authorize(orgId,actorId);
   const enabled=MissionService.isEnabled(orgId);
-  const limitations=["Somente intervenções formalmente atribuídas a você e autorizadas no escopo atual.","O estado cadastrado não comprova execução nem resultado.","Esta consulta não confirma recebimento, não declara início e não altera a missão."];
+  const limitations=["Somente intervenções formalmente atribuídas a você e autorizadas no escopo atual.","O estado cadastrado não comprova execução nem resultado.","Esta consulta não confirma recebimento, não declara início e não altera a missão. O histórico detalhado inclui até 100 atualizações recentes; a lista exibe apenas o resumo."];
   if(!enabled||!readyTables())return {items:[],missionLayerEnabled:enabled,truncated:false,limitations};
   const rows=db.prepare(`SELECT a.mission_id,a.responsible_id,a.approved_at,a.deadline
    FROM executive_owner_intervention_approvals a
@@ -46,6 +47,6 @@ export class ExecutiveAssignedInterventionService{
   const a=db.prepare(`SELECT a.mission_id,a.responsible_id,a.approved_at,a.deadline
    FROM executive_owner_intervention_approvals a WHERE a.organization_id=? AND a.responsible_id=? AND a.mission_id=?
    AND EXISTS(SELECT 1 FROM executive_owner_intervention_links l WHERE l.organization_id=a.organization_id AND l.mission_id=a.mission_id)`).get(orgId,actorId,missionId) as Assignment|undefined;
-  return a?project(orgId,actorId,a):null;
+  return a?project(orgId,actorId,a,true):null;
  }
 }

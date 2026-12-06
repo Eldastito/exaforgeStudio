@@ -117,10 +117,11 @@ async function main(){
   assert.equal(assigned.deadline,deadline);
   assert.equal(assigned.scope.kind,"network");
   assert.equal(assigned.successCriterion,"Revisão documentada");
-  assert.deepEqual(Object.keys(assigned).sort(),["acknowledgedAt","assignedAt","closed","deadline","description","humanStatus","missionId","missionStatus","scope","startedAt","successCriterion","title"].sort());
+  assert.deepEqual(Object.keys(assigned).sort(),["acknowledgedAt","assignedAt","closed","deadline","description","humanStatus","missionId","missionStatus","progress","scope","startedAt","successCriterion","title"].sort());
   assert.deepEqual(Assigned.list(a,admin).items,[assigned]);
   assert.equal(assigned.acknowledgedAt,null);
   assert.equal(assigned.startedAt,null);
+  assert.equal(assigned.progress,null);
   assert.equal(G.detail(a,owner,id)?.startedAt,null);
   assert.equal(G.detail(a,owner,id)?.acknowledgedAt,null);
   const startRequest={confirmStart:true,assignedAt:assigned.assignedAt};
@@ -234,6 +235,9 @@ async function main(){
   assert.equal(Assigned.list(a,admin).items[0].startedAt,started.startedAt);
   assert.equal(G.detail(a,owner,id)?.startedAt,started.startedAt);
   assert.equal(G.monitoring(a,owner).items[0].startedAt,started.startedAt);
+  assert.equal(Assigned.detail(a,admin,id)?.progress?.sequence,0);
+  assert.equal(G.detail(a,owner,id)?.progress?.blocked,false);
+  assert.deepEqual(G.monitoring(a,owner).items[0].progress?.history,[]);
   const mobilization=G.monitoring(a,owner).mobilization;
   assert.equal(mobilization.company.approved,1);
   assert.equal(mobilization.company.receipt.samples,1);

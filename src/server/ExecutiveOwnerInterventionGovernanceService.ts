@@ -2,6 +2,7 @@ import db from "./db.js";
 import {buildMobilization} from "./ExecutiveInterventionMobilization.js";
 import {readInterventionReceipt} from "./ExecutiveInterventionReceiptRead.js";
 import {readInterventionExecutionStart} from "./ExecutiveInterventionExecutionRead.js";
+import {readInterventionProgress} from "./ExecutiveInterventionProgressRead.js";
 import { logAuthEvent } from "./auditLog.js";
 import { MissionService } from "./MissionService.js";
 import { MissionRuntimeService } from "./MissionRuntimeService.js";
@@ -69,7 +70,8 @@ export class ExecutiveOwnerInterventionGovernanceService{
     missionStatus:m?.status??"unavailable",humanStatus:m?.humanStatus??"Indisponível",approved,approvedAt:l.approved_at,
     responsible:approved?{id:l.responsible_id,name:l.responsible_name,active:l.responsible_status==="active"}:null,
     deadline:due,daysRemaining,dueState,state,needsReview,closed,approvalConsistent:consistent,scope,scopeAuthorized,acknowledgedAt:l.responsible_id&&l.approved_at?readInterventionReceipt(orgId,l.mission_id,l.responsible_id,l.approved_at):null,
-    startedAt:l.responsible_id&&l.approved_at?readInterventionExecutionStart(orgId,l.mission_id,l.responsible_id,l.approved_at):null};
+    startedAt:l.responsible_id&&l.approved_at?readInterventionExecutionStart(orgId,l.mission_id,l.responsible_id,l.approved_at):null,
+    progress:l.responsible_id&&l.approved_at?readInterventionProgress(orgId,l.mission_id,l.responsible_id,l.approved_at):null};
   });
   const counts={listed:items.length,awaitingApproval:items.filter(i=>i.state==="awaiting_approval").length,
    approved:items.filter(i=>i.approved).length,readyForPlanning:items.filter(i=>i.state==="ready_for_human_planning").length,
@@ -78,7 +80,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
    closedUnverified:items.filter(i=>i.closed).length};
   const generatedAt=new Date().toISOString();
   return {today,generatedAt,missionLayerEnabled:enabled,items,counts,truncated:links.length>500,mobilization:buildMobilization(items,generatedAt,links.length>500),
-   limitations:["Leitura das últimas 500 vinculações; contagens apenas dos registros listados.","Prazo em dias corridos no fuso de São Paulo; vencimento próximo significa até dois dias.","O início registrado é uma declaração do responsável, não uma comprovação de trabalho realizado ou impacto. Nenhum alerta externo é enviado por esta consulta.","Responsáveis inativos ou contratos divergentes exigem revisão humana."]};
+   limitations:["Leitura das últimas 500 vinculações; contagens apenas dos registros listados.","Prazo em dias corridos no fuso de São Paulo; vencimento próximo significa até dois dias.","O início registrado é uma declaração do responsável, não uma comprovação de trabalho realizado ou impacto. Nenhum alerta externo é enviado por esta consulta.","Responsáveis inativos ou contratos divergentes exigem revisão humana.","Progresso e impedimentos são declarações; a lista contém resumo e a governança detalhada contém até 100 eventos recentes."]};
  }
  static responsibles(orgId:string,actorId:string){
   authorize(orgId,actorId);
@@ -137,6 +139,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
    scope:Scope.read(orgId,missionId),scopeAuthorized:approved?Scope.eligible(orgId,approved.responsible_id,Scope.read(orgId,missionId)):null,
    acknowledgedAt:approved?readInterventionReceipt(orgId,missionId,approved.responsible_id,approved.approved_at):null,
    startedAt:approved?readInterventionExecutionStart(orgId,missionId,approved.responsible_id,approved.approved_at):null,
+   progress:approved?readInterventionProgress(orgId,missionId,approved.responsible_id,approved.approved_at,true):null,
    runtime:MissionRuntimeService.runtime(orgId,missionId),
    limitations:["A aprovação autoriza o planejamento humano, não comandos automáticos.","Estado da missão não comprova execução ou impacto.","Alterações posteriores de responsável, prazo ou autonomia exigem revisão da aprovação."]};
  }

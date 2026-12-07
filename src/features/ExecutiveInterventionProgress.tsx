@@ -14,14 +14,15 @@ export function InterventionProgressHistory({progress}:{progress:Progress|undefi
  return <div className="space-y-2">
  <p className={progress.blocked?'text-sm text-amber-300':'text-sm text-zinc-300'}>{progress.blocked?'Última situação declarada: impedimento ativo':progress.sequence?'Sem impedimento ativo declarado':'Nenhuma atualização de progresso registrada'}</p>
  {progress.historyTruncated&&<p className="text-xs text-amber-300">Exibindo os últimos 100 eventos. Registros anteriores permanecem armazenados.</p>}
- {!!progress.history.length&&<ol className="border-l border-zinc-700 pl-3 space-y-2">{progress.history.map(e=><li key={e.sequence} className="text-sm"><strong>#{e.sequence} · {labels[e.kind]||'Evento desconhecido'}</strong><p className="text-xs text-zinc-400">{fmt(e.recordedAt)}</p></li>)}</ol>}
+ {!!progress.history.length&&<ol className="border-l border-zinc-700 pl-3 space-y-2">{progress.history.map(e=><li key={e.sequence} className="text-sm"><strong>#{e.sequence} · {labels[e.kind]||'Evento desconhecido'}</strong><p className="text-xs text-zinc-400">{fmt(e.recordedAt)}</p>{e.note&&<p className="whitespace-pre-wrap break-words">{e.note}</p>}</li>)}</ol>}
  <p className="text-xs text-zinc-400">Declarações do responsável; não comprovam conclusão ou resultado.</p>
  </div>;
 }
-export function AssignedInterventionProgress({orgId,missionId,assignedAt,startedAt,allowed,onUpdated}:{orgId:string;missionId:string;assignedAt:string;startedAt:string;allowed:()=>boolean;onUpdated:()=>void}){
+export function AssignedInterventionProgress({orgId,missionId,assignedAt,startedAt,evidenceEnabled=false,allowed,onUpdated}:{orgId:string;missionId:string;assignedAt:string;startedAt:string;evidenceEnabled?:boolean;allowed:()=>boolean;onUpdated:()=>void}){
  const [detail,setDetail]=useState<Item|null>(null);
  const [choice,setChoice]=useState<ProgressKind|null>(null);
  const [confirmed,setConfirmed]=useState(false);
+ const [note,setNote]=useState("");
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
@@ -30,7 +31,7 @@ export function AssignedInterventionProgress({orgId,missionId,assignedAt,started
  const endpoint='/api/my-interventions/'+encodeURIComponent(missionId);
  const valid=()=>currentOrgId()===orgId&&allowed();
  useEffect(()=>{
-  const c=new AbortController();setDetail(null);setChoice(null);setConfirmed(false);setError('');
+  const c=new AbortController();setDetail(null);setChoice(null);setNote("");setConfirmed(false);setError('');
   async function load(){
    try{
     const r=await apiFetch(endpoint,{cache:'no-store',signal:c.signal});
@@ -52,7 +53,7 @@ export function AssignedInterventionProgress({orgId,missionId,assignedAt,started
   let saved=false;
   try{
    const requestId=crypto.randomUUID();
-   const r=await apiFetch(endpoint+'/progress',{method:'POST',cache:'no-store',signal:c.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmUpdate:true,assignedAt,startedAt,requestId,expectedSequence:p.sequence,kind:choice})});
+   const r=await apiFetch(endpoint+'/progress',{method:'POST',cache:'no-store',signal:c.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({confirmUpdate:true,assignedAt,startedAt,requestId,expectedSequence:p.sequence,kind:choice,note})});
    if(!r.ok)throw Error('Atualização não confirmada. Consulte o histórico antes de repetir.');
    const result=await r.json();
    if(!valid()||c.signal.aborted)return;
@@ -72,8 +73,9 @@ export function AssignedInterventionProgress({orgId,missionId,assignedAt,started
  <Button size="sm" variant="outline" disabled={busy} onClick={()=>setRevision(n=>n+1)}>Atualizar histórico</Button>
  {detail&&p&&<><InterventionProgressHistory progress={p}/>{!detail.closed&&detail.missionStatus==='ready'&&!!detail.delivery&&['not_submitted','correction_requested'].includes(detail.delivery.state)&&<div className="space-y-2">
  <label className="block text-sm">Atualização<select className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" disabled={busy} value={choice??''} onChange={e=>{setChoice((e.target.value||null) as ProgressKind|null);setConfirmed(false);}}><option value="">Selecione</option>{options.map(k=><option key={k} value={k}>{actions[k]}</option>)}</select></label>
+ {choice&&<label className="block text-sm">{choice==="impediment_reported"?"Descreva a dificuldade e o apoio necessário":"Descreva o avanço ou a resolução (opcional)"}<textarea className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={note} maxLength={2000} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false);}}/><span className="text-xs text-zinc-400">Não inclua dados pessoais, senhas ou informações de clientes.</span></label>}
  {choice&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo que esta declaração corresponde à situação atual.</label>}
  <Button disabled={busy||!choice||!confirmed} onClick={()=>{void record();}}>{busy?'Registrando...':choice?actions[choice]:'Registrar atualização'}</Button>
- </div>}{detail.delivery&&<ExecutiveDeliveryCycle orgId={orgId} missionId={missionId} assignedAt={assignedAt} startedAt={startedAt} data={detail.delivery} owner={false} enabled={!detail.closed&&detail.missionStatus==='ready'&&!p.blocked} allowed={valid} onUpdated={()=>{setRevision(n=>n+1);onUpdated();}}/>}</>}
+ </div>}{detail.delivery&&<ExecutiveDeliveryCycle orgId={orgId} missionId={missionId} assignedAt={assignedAt} startedAt={startedAt} data={detail.delivery} owner={false} evidenceEnabled={evidenceEnabled} enabled={!detail.closed&&detail.missionStatus==='ready'&&!p.blocked} allowed={valid} onUpdated={()=>{setRevision(n=>n+1);onUpdated();}}/>}</>}
  </section>;
 }

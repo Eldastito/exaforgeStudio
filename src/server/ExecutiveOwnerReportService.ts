@@ -10,6 +10,7 @@ import { ExecutiveStockEvidenceService } from "./ExecutiveStockEvidenceService.j
 
 import { ExecutiveCustomerEvidenceService } from "./ExecutiveCustomerEvidenceService.js";
 
+import {interventionDeclaredLearning,interventionWeeklyEvidence} from "./ExecutiveInterventionReportEvidence.js";
 import {readInterventionOutcomeSummary} from "./ExecutiveInterventionOutcomeSummary.js";
 import { diagnoseOwnerReport } from "./ExecutiveOwnerDiagnosisService.js";
 
@@ -54,6 +55,9 @@ export class ExecutiveOwnerReportService {
     const report = composeExecutiveOwnerReport(ExecutiveBusinessSnapshotService.read(orgId, { includeMoney: true }));
     const now = new Date();
     const evidence = { retailWeekly: ExecutiveRetailWeeklyService.read(orgId, now), sellerEvidence: ExecutiveSellerEvidenceService.read(orgId, now), commissionEvidence: ExecutiveCommissionEvidenceService.read(orgId, now), stockEvidence: ExecutiveStockEvidenceService.read(orgId, now), customerEvidence: ExecutiveCustomerEvidenceService.read(orgId, now) };
-    return { ...report, ...evidence, diagnosis: diagnoseOwnerReport(evidence), interventionOutcomes:readInterventionOutcomeSummary(orgId) };
+    const diagnosis=diagnoseOwnerReport(evidence);
+    return {...report,...evidence,diagnosis,interventionOutcomes:readInterventionOutcomeSummary(orgId),
+      interventionWeek:interventionWeeklyEvidence(orgId,evidence.retailWeekly.periods.current),
+      interventionLearning:interventionDeclaredLearning(orgId,diagnosis.findings)};
   }
 }

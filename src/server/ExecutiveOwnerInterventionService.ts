@@ -1,6 +1,7 @@
 import db from "./db.js";
 import {createHash} from "node:crypto";
 import {ExecutiveOwnerReportService} from "./ExecutiveOwnerReportService.js";
+import {readDelivery} from "./ExecutiveInterventionDeliveryRead.js";
 import {MissionService} from "./MissionService.js";
 import {logAuthEvent} from "./auditLog.js";
 
@@ -58,7 +59,17 @@ function linkForPeriod(orgId:string,key:string,period:{start:string;end:string})
 }
 function openLink(orgId:string,key:string){
  const rows=db.prepare("SELECT mission_id,period_start,period_end FROM executive_owner_intervention_links WHERE organization_id=? AND finding_key=? ORDER BY created_at DESC").all(orgId,key) as Link[];
- return rows.find(row=>{const mission=MissionService.get(orgId,row.mission_id);return !!mission&&!terminal.has(mission.status);});
+ return rows.find(row=>{
+  const mission=MissionService.get(orgId,row.mission_id);
+  if(!mission||terminal.has(mission.status))return false;
+  const ready=db.prepare("SELECT 1 FROM sqlite_master WHERE name='executive_owner_intervention_approvals' AND type='table'").get();
+  if(!ready)return true;
+  const approval=db.prepare("SELECT responsible_id,approved_at,deadline FROM executive_owner_intervention_approvals WHERE organization_id=? AND mission_id=?").get(orgId,row.mission_id) as {responsible_id:string;approved_at:string;deadline:string}|undefined;
+  if(!approval||mission.owner!==approval.responsible_id||mission.deadline!==approval.deadline||mission.autonomyLevel!=="off")return true;
+  const delivery=readDelivery(orgId,row.mission_id,approval.responsible_id,approval.approved_at);
+  // A prior validated delivery cannot permanently suppress a recurring finding.
+  return delivery?.state!=="validated"&&delivery?.state!=="impact_assessed";
+ });
 }
 function summarizeLink(orgId:string,row:Link|undefined){
  if(!row)return null;

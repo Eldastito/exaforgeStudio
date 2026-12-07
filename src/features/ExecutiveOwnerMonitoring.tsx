@@ -1,12 +1,13 @@
 import React,{useEffect,useState} from 'react';
 import {apiFetch,currentOrgId} from '@/src/lib/api';
 import {Button} from '@/src/components/ui/button';
+import {ExecutiveNetworkDelegates} from './ExecutiveNetworkDelegates';
 import {ExecutiveOwnerApproval} from './ExecutiveOwnerApproval';
 import {ExecutiveOwnerMobilization} from './ExecutiveOwnerMobilization';
 import type {ExecutiveOwnerInterventionGovernanceService as G} from '@/src/server/ExecutiveOwnerInterventionGovernanceService';
 type Snapshot=ReturnType<typeof G.monitoring>;
 type Item=Snapshot['items'][number];
-const stateLabels:Record<string,string>={awaiting_approval:'Aguardando aprovação',ready_for_human_planning:'Pronta para planejamento humano',approved_other_state:'Aprovada — consultar estado',review_required:'Revisão necessária',closed_unverified:'Encerrada — resultado não comprovado'};
+const stateLabels:Record<string,string>={awaiting_approval:'Aguardando aprovação',delegated:'Delegada',acknowledged:'Recebida',in_progress:'Em execução (início declarado)',blocked:'Impedida',awaiting_validation:'Aguardando validação',correction_requested:'Correção solicitada',validated:'Entrega validada',outcome_assessed:'Resultado avaliado',approved_other_state:'Aprovada — consultar estado',review_required:'Revisão necessária',closed_unverified:'Encerrada — resultado não comprovado'};
 const dueLabels:Record<string,string>={overdue:'Prazo vencido',due_today:'Vence hoje',due_soon:'Vencimento próximo',within_deadline:'Dentro do prazo',not_applicable:'Prazo não aplicável'};
 const fmt=(date:string)=>date.split('-').reverse().join('/');
 const endpoint='/api/executive/owner-interventions/monitoring';
@@ -55,11 +56,12 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  const executionState=(i:Item)=>!i.approved?'not_applicable':i.startedAt?'started':i.closed?'closed_without_start':i.needsReview?'review_required':i.acknowledgedAt?'awaiting_start':'awaiting_receipt';
  const executionCounts={started:(snapshot?.items??[]).filter(i=>executionState(i)==='started').length,awaiting:(snapshot?.items??[]).filter(i=>executionState(i)==='awaiting_start').length,review:(snapshot?.items??[]).filter(i=>executionState(i)==='review_required').length,closed:(snapshot?.items??[]).filter(i=>executionState(i)==='closed_without_start').length};
  const blockedCount=(snapshot?.items??[]).filter(i=>!i.closed&&!i.needsReview&&i.progress?.blocked).length;
- const filtered=(snapshot?.items??[]).filter(i=>(!blockedOnly||(!i.closed&&!i.needsReview&&i.progress?.blocked))&&(executionFilter==='all'||executionState(i)===executionFilter)&&(receiptFilter==='all'||receiptState(i)===receiptFilter)&&(scopeFilter==='all'||scopeKey(i)===scopeFilter)&&(state==='all'||i.state===state)&&(due==='all'||i.dueState===due)&&(person==='all'||(person==='unassigned'?!i.responsible:i.responsible?.id===person)));
+ const filtered=(snapshot?.items??[]).filter(i=>(!blockedOnly||(!i.closed&&!i.needsReview&&i.progress?.blocked))&&(executionFilter==='all'||executionState(i)===executionFilter)&&(receiptFilter==='all'||receiptState(i)===receiptFilter)&&(scopeFilter==='all'||scopeKey(i)===scopeFilter)&&(state==='all'||i.operationalState===state)&&(due==='all'||i.dueState===due)&&(person==='all'||(person==='unassigned'?!i.responsible:i.responsible?.id===person)));
  const priority=(i:Item)=>i.needsReview?0:i.dueState==='overdue'?1:i.dueState==='due_today'?2:i.dueState==='due_soon'?3:i.closed?5:4;
  filtered.sort((a,b)=>priority(a)-priority(b)||(a.daysRemaining??Infinity)-(b.daysRemaining??Infinity)||a.missionId.localeCompare(b.missionId));
  return <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-3">
  <div className="flex justify-between gap-2 flex-wrap items-center"><h4 className="font-semibold">Monitoramento de Intervenções</h4><Button variant="outline" disabled={busy} onClick={refresh}>{busy?'Atualizando...':'Atualizar acompanhamento'}</Button></div>
+ <div key={orgId}><ExecutiveNetworkDelegates orgId={orgId} allowed={allowed} onChange={()=>{setExpanded(null);void refresh();}}/></div>
  <p className="text-xs text-zinc-400">Acompanhe missões vinculadas mesmo quando o diagnóstico original deixar de aparecer. Aprovação e prazo não comprovam execução ou resultado.</p>
  {error&&<p role="alert" className="text-sm text-red-300">{error}</p>}
  {!snapshot&&!error&&<p className="text-sm text-zinc-400">Consultando registros...</p>}
@@ -68,7 +70,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  {!snapshot.missionLayerEnabled&&<p className="text-amber-300 text-sm">Módulo de missões desativado. Histórico preservado para consulta.</p>}
  {snapshot.truncated&&<p role="alert" className="text-amber-300 text-sm">Lista parcial: últimas 500 vinculações. Os totais não representam toda a empresa.</p>}
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
- {([['Vinculações',snapshot.counts.listed],['Aguardando aprovação',snapshot.counts.awaitingApproval],['Aprovadas',snapshot.counts.approved],['Prontas para planejamento',snapshot.counts.readyForPlanning],['Atrasadas',snapshot.counts.overdue],['Vencem hoje',snapshot.counts.dueToday],['Vencem em até 2 dias',snapshot.counts.dueSoon],['Exigem revisão',snapshot.counts.needsReview],['Encerradas sem comprovação',snapshot.counts.closedUnverified]] as [string,number][]).map(([label,n])=><div key={label} className="rounded border border-zinc-700 p-2"><p className="text-xs text-zinc-400">{label}</p><p className="text-xl font-semibold">{n}</p></div>)}
+ {([['Vinculações',snapshot.counts.listed],['Aguardando aprovação',snapshot.counts.awaitingApproval],['Aprovadas',snapshot.counts.approved],['Delegadas, aguardando recebimento',snapshot.counts.readyForPlanning],['Atrasadas',snapshot.counts.overdue],['Vencem hoje',snapshot.counts.dueToday],['Vencem em até 2 dias',snapshot.counts.dueSoon],['Exigem revisão',snapshot.counts.needsReview],['Encerradas sem comprovação',snapshot.counts.closedUnverified]] as [string,number][]).map(([label,n])=><div key={label} className="rounded border border-zinc-700 p-2"><p className="text-xs text-zinc-400">{label}</p><p className="text-xl font-semibold">{n}</p></div>)}
  </div>
  <p className="text-xs text-zinc-400">Contagens dos registros listados; categorias podem se sobrepor.</p>
  <h5 className="text-sm font-semibold">Ciência das atribuições</h5>
@@ -91,7 +93,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  <p className="text-xs text-zinc-400">{filtered.length} de {snapshot.items.length} vinculações</p>
  {!filtered.length&&<p className="text-sm text-zinc-400">Nenhum registro corresponde aos filtros.</p>}
  {filtered.map(i=><article key={i.missionId} className="rounded-lg border border-zinc-700 p-3 space-y-1">
- <div className="flex justify-between gap-2 flex-wrap"><strong>{i.title}</strong><span className={i.needsReview||i.dueState==='overdue'?'text-red-300 text-sm':'text-zinc-300 text-sm'}>{stateLabels[i.state]||i.state}</span></div>
+ <div className="flex justify-between gap-2 flex-wrap"><strong>{i.title}</strong><span className={i.needsReview||i.dueState==='overdue'?'text-red-300 text-sm':'text-zinc-300 text-sm'}>{stateLabels[i.operationalState]||'Situação não informada'}</span></div>
  <p className="text-xs text-zinc-400">Origem: {fmt(i.sourcePeriod.start)} a {fmt(i.sourcePeriod.end)} · Estado cadastrado: {i.humanStatus}</p>
  <p className="text-sm">Escopo: {scopeName(i)}</p>
  {i.approved&&!i.scopeAuthorized&&<p role="alert" className="text-xs text-amber-300">Autorização de escopo não comprovada.</p>}

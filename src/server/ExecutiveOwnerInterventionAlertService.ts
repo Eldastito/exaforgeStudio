@@ -2,13 +2,14 @@ import db from "./db.js";
 import {ExecutiveOwnerInterventionGovernanceService as G} from "./ExecutiveOwnerInterventionGovernanceService.js";
 type Snapshot=ReturnType<typeof G.monitoring>;
 type Item=Snapshot["items"][number];
-type Kind="review_required"|"overdue"|"due_today"|"due_soon"|"receipt_pending"|"support_needed";
+type Kind="review_required"|"overdue"|"due_today"|"due_soon"|"receipt_pending"|"support_needed"|"validation_pending";
 export function interventionAlertKind(item:Item):Kind|null{
  if(item.closed)return null;
  if(item.needsReview)return "review_required";
  if(!item.approved)return null;
  // A declared impediment deserves managerial attention even when a deadline is near.
  if(item.approvalConsistent&&item.scopeAuthorized&&item.responsible?.active&&item.missionStatus==="ready"&&item.startedAt&&item.progress?.blocked&&item.progress.lastEvent?.kind==="impediment_reported")return "support_needed";
+ if(item.operationalState==="awaiting_validation")return "validation_pending";
  if(item.dueState==="overdue"||item.dueState==="due_today"||item.dueState==="due_soon")return item.dueState;
  // A pending receipt is informational, not a missed SLA or a conduct assessment.
  // No arbitrary grace period: an approved, accessible open assignment can be pending.
@@ -77,6 +78,6 @@ export class ExecutiveOwnerInterventionAlertService{
    // Suppress stale or unobserved alerts; never invent current status.
    return item&&interventionAlertKind(item)===r.kind?[{missionId:r.mission_id,kind:r.kind,title:item.title,deadline:item.deadline,impedimentReportedAt:r.kind==="support_needed"?item.progress?.lastEvent?.recordedAt??null:null,firstSeenAt:r.first_seen_at,lastSeenAt:r.last_seen_at}]:[];
   }):[];
-  return {items,paused:!snapshot.missionLayerEnabled,truncated:snapshot.truncated||rows.length>500,limitations:["Alertas privados no painel do proprietário, sem entrega externa.","Um alerta ativo por intervenção e situação prioritária; resolução não comprova resultado.","Consulta limitada às vinculações observadas.","Recebimento pendente é informativo, sem prazo de ciência definido; revisão, apoio e vencimento têm prioridade. Não representa atraso do colaborador.","Impedimento declarado prioriza apoio gerencial após revisão de autorização e antes de vencimento. O prazo continua visível. A resolução declarada não comprova a solução nem a entrega."]};
+  return {items,paused:!snapshot.missionLayerEnabled,truncated:snapshot.truncated||rows.length>500,limitations:["Alertas privados no painel do proprietário, sem entrega externa.","Um alerta ativo por intervenção e situação prioritária; resolução não comprova resultado.","Consulta limitada às vinculações observadas.","Recebimento pendente é informativo, sem prazo de ciência definido; revisão, apoio e vencimento têm prioridade. Não representa atraso do colaborador.","Entrega apresentada solicita validação do proprietário; o prazo original permanece visível. Impedimento declarado prioriza apoio gerencial após revisão de autorização e antes de vencimento. O prazo continua visível. A resolução declarada não comprova a solução nem a entrega."]};
  }
 }

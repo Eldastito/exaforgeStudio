@@ -1,4 +1,5 @@
 import { Router } from "express";
+import db from "../db.js";
 import { AuthRequest, requireRole } from "../middleware/auth.js";
 import { ExecutiveAdvisorService } from "../ExecutiveAdvisorService.js";
 import { FalaTuAskService } from "../FalaTuAskService.js";
@@ -24,6 +25,8 @@ import { ExecutiveOwnerConversationService } from "../ExecutiveOwnerConversation
 
 import { ExecutiveOwnerInterventionService } from "../ExecutiveOwnerInterventionService.js";
 
+import {ExecutiveNetworkDelegationService as Delegation} from "../ExecutiveNetworkDelegationService.js";
+import {sendExecutiveInterventionEvidence} from "../ExecutiveInterventionEvidenceAccess.js";
 import {ExecutiveInterventionDeliveryCycle as Delivery} from "../ExecutiveInterventionDeliveryCycle.js";
 import { ExecutiveOwnerInterventionGovernanceService } from "../ExecutiveOwnerInterventionGovernanceService.js";
 import { ExecutiveOwnerInterventionAlertService } from "../ExecutiveOwnerInterventionAlertService.js";
@@ -31,18 +34,35 @@ import { ExecutiveOwnerInterventionAlertService } from "../ExecutiveOwnerInterve
 const router = Router();
 function interventionGovernanceError(res:any,e:unknown){
  const code=e instanceof Error?e.message:"";
+ if(code==="INVALID_QUOTA_BASELINE"||code==="QUOTA_BASELINE_INCOMPLETE")return res.status(400).json({error:"A medição de cota exige uma loja, meta válida e sete dias pareados na semana anterior. Remova a opção se não houver base."});
  if(code==="OWNER_REQUIRED")return res.status(403).json({error:"Acesso exclusivo do proprietário ativo."});
  if(code==="MISSION_NOT_FOUND")return res.status(404).json({error:"Intervenção indisponível."});
  if(code==="INVALID_APPROVAL"||code==="INVALID_RESPONSIBLE")return res.status(400).json({error:"Confira a confirmação, o prazo e o responsável ativo."});
  if(code==="MISSION_LAYER_DISABLED"||code==="INVALID_MISSION_STATE"||code==="ALREADY_APPROVED")return res.status(409).json({error:"A intervenção não pode ser aprovada neste estado. Atualize a consulta."});
  return res.status(500).json({error:"Governança da intervenção indisponível."});
 }
+router.use((req:AuthRequest,res,next)=>{
+ if(!/^\/owner-(?:report|history|schedule|delivery|conversation|interventions)(?:\/|$)/i.test(req.path))return next();
+ res.setHeader("Cache-Control","private, no-store");
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string"||!actor)return res.status(401).json({error:"Unauthorized"});
+ try{
+  if(!db.prepare("SELECT 1 FROM users u JOIN organization_settings o ON o.organization_id=u.organization_id WHERE u.organization_id=? AND u.id=? AND u.role='owner' AND u.global_status='active' AND o.status='active'").get(req.organizationId,actor))return res.status(403).json({error:"Acesso restrito ao proprietário ativo."});
+  return next();
+ }catch{return res.status(500).json({error:"Autorização indisponível."});}
+});
 router.post("/owner-interventions/:id/delivery",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");
  const actor=req.user?.userId||req.user?.id;
  if(!req.organizationId||typeof actor!=="string"||!actor)return res.status(401).json({error:"Unauthorized"});
  try{const r=Delivery.record(req.organizationId,actor,String(req.params.id),req.body,true);return res.status(r.created?201:200).json(r);}
- catch(e:unknown){const code=e instanceof Error?e.message:"";if(code==="DELIVERY_INVALID")return res.status(400).json({error:"Informe uma decisão válida."});if(["DELIVERY_UNAVAILABLE","DELIVERY_CONFLICT"].includes(code))return res.status(409).json({error:"Decisão indisponível no estado atual."});return interventionGovernanceError(res,e);}
+ catch(e:unknown){const code=e instanceof Error?e.message:"";if(code==="MEASUREMENT_INVALID")return res.status(400).json({error:"Confira a fonte, os valores e os períodos fechados antes e depois do início."});if(code==="DELIVERY_INVALID")return res.status(400).json({error:"Informe uma decisão válida."});if(["DELIVERY_UNAVAILABLE","DELIVERY_CONFLICT"].includes(code))return res.status(409).json({error:"Decisão indisponível no estado atual."});return interventionGovernanceError(res,e);}
+});
+router.get("/owner-interventions/:id/evidence/:evidenceId",requireRole("owner"),(req:AuthRequest,res):any=>{
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string"||!actor)return res.status(401).json({error:"Unauthorized"});
+ try{return sendExecutiveInterventionEvidence(req.organizationId,actor,String(req.params.id),String(req.params.evidenceId),true,res);}
+ catch(e){return interventionGovernanceError(res,e);}
 });
 router.get("/owner-interventions/alerts",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");
@@ -57,6 +77,21 @@ router.get("/owner-interventions/monitoring",requireRole("owner"),(req:AuthReque
  if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
  try{return res.json(ExecutiveOwnerInterventionGovernanceService.monitoring(req.organizationId,actor));}
  catch(e:unknown){return interventionGovernanceError(res,e);}
+});
+router.get("/owner-interventions/network-delegates",requireRole("owner"),(req:AuthRequest,res):any=>{
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(Delegation.list(req.organizationId,actor));}
+ catch(e){return interventionGovernanceError(res,e);}
+});
+router.put("/owner-interventions/network-delegates/:id",requireRole("owner"),(req:AuthRequest,res):any=>{
+ const actor=req.user?.userId||req.user?.id;
+ if(!req.organizationId||typeof actor!=="string")return res.status(401).json({error:"Unauthorized"});
+ try{return res.json(Delegation.set(req.organizationId,actor,String(req.params.id),req.body?.enabled,req.body?.confirm));}
+ catch(e){
+  if(e instanceof Error&&e.message==="INVALID_NETWORK_DELEGATION")return res.status(400).json({error:"Escolha um administrador ativo sem lotação e confirme a alteração."});
+  return interventionGovernanceError(res,e);
+ }
 });
 router.get("/owner-interventions/responsibles",requireRole("owner"),(req:AuthRequest,res):any=>{
  res.setHeader("Cache-Control","private, no-store");

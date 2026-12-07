@@ -11,7 +11,7 @@ export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{org
  const [detail,setDetail]=useState<Detail|null>(null);
  const [people,setPeople]=useState<People|null>(null);
  const [responsibleId,setResponsibleId]=useState('');
- const [deadline,setDeadline]=useState('');
+ const [deadline,setDeadline]=useState(''),[quotaTarget,setQuotaTarget]=useState('');
  const [confirmed,setConfirmed]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
@@ -23,7 +23,7 @@ export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{org
   if(!a.ok||!b.ok)throw Error('Não foi possível consultar a governança.');
   const d=await a.json() as Detail,p=await b.json() as People;
   if(!d.mission||d.mission.id!==missionId||!Array.isArray(p.items)||!p.scope||!['unknown','network','store'].includes(p.scope.kind)||d.scope?.kind!==p.scope.kind||d.scope?.storeId!==p.scope.storeId)throw Error('Resposta inválida.');
-  if(valid()&&!signal?.aborted){setDetail(d);setPeople(p);setResponsibleId('');setDeadline('');setConfirmed(false);}
+  if(valid()&&!signal?.aborted){setDetail(d);setPeople(p);setResponsibleId('');setDeadline('');setQuotaTarget('');setConfirmed(false);}
  }
  useEffect(()=>{
   const c=new AbortController();setDetail(null);setPeople(null);setError('');setMessage('');
@@ -39,8 +39,8 @@ export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{org
   if(!valid()||busy||!detail||detail.approval||detail.mission.status!=='draft'||detail.mission.autonomyLevel!=='off'||!people?.missionLayerEnabled||!confirmed||!people.items.some(p=>p.id===responsibleId)||!deadline||deadline<people.today)return;
   setBusy(true);setError('');setMessage('');setConfirmed(false);
   try{
-   const r=await apiFetch(endpoint+'/approve',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({responsibleId,deadline,confirmApproval:true})});
-   if(!r.ok)throw Error('A aprovação não foi confirmada. Atualize antes de repetir.');
+   const r=await apiFetch(endpoint+'/approve',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({responsibleId,deadline,confirmApproval:true,...(quotaTarget?{quotaTarget:Number(quotaTarget)}:{})})});
+   if(!r.ok){const b=await r.json().catch(()=>null);throw Error(typeof b?.error==='string'?b.error:'A aprovação não foi confirmada. Atualize antes de repetir.');}
    const result=await r.json();
    if(!valid())return;
    if(result.mission?.id!==missionId||!result.approval)throw Error('Resultado não confirmado. Atualize antes de repetir.');
@@ -65,7 +65,7 @@ export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{org
  <p className={detail.acknowledgedAt?'text-emerald-300':'text-zinc-400'}>{detail.acknowledgedAt?'Ciência registrada em '+new Date(detail.acknowledgedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Sem confirmação de recebimento registrada'}</p>
  <p className={detail.startedAt?'text-emerald-300':'text-zinc-400'}>{detail.startedAt?'Início declarado em '+new Date(detail.startedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Sem início declarado registrado'}</p>
  {detail.startedAt&&<InterventionProgressHistory progress={detail.progress}/>}
- {detail.startedAt&&detail.delivery&&<ExecutiveDeliveryCycle orgId={orgId} missionId={missionId} assignedAt={approval.approved_at} startedAt={detail.startedAt} data={detail.delivery} owner={true} enabled={people.missionLayerEnabled&&detail.approvalConsistent&&!!detail.responsibleActive&&!!detail.scopeAuthorized&&detail.mission.status==='ready'} allowed={valid} onUpdated={()=>{void refresh();onApproved();}}/>}
+ {detail.startedAt&&detail.delivery&&<ExecutiveDeliveryCycle orgId={orgId} missionId={missionId} assignedAt={approval.approved_at} startedAt={detail.startedAt} data={detail.delivery} quotaBaseline={detail.quotaBaseline} owner={true} enabled={people.missionLayerEnabled&&detail.approvalConsistent&&!!detail.responsibleActive&&!!detail.scopeAuthorized&&detail.mission.status==='ready'} allowed={valid} onUpdated={()=>{void refresh();onApproved();}}/>}
  {(!detail.approvalConsistent||!detail.responsibleActive||!detail.scopeAuthorized)&&<p role="alert" className="text-amber-300">Aprovação exige revisão: responsável inativo, escopo não autorizado ou contrato divergente.</p>}
  <p className="text-xs text-zinc-400">A aprovação, a ciência e o início declarado não comprovam trabalho realizado ou resultado.</p>
  </div>:detail.mission.status==='draft'&&detail.mission.autonomyLevel==='off'&&people.missionLayerEnabled?<div className="space-y-2">
@@ -74,6 +74,9 @@ export function ExecutiveOwnerApproval({orgId,missionId,allowed,onApproved}:{org
  <label className="block text-sm">Responsável elegível<select className="block w-full rounded border border-zinc-600 bg-zinc-900 p-2" value={responsibleId} disabled={busy} onChange={e=>{setResponsibleId(e.target.value);setConfirmed(false);}}><option value="">Selecione</option>{people.items.map(p=><option key={p.id} value={p.id}>{p.name||'Usuário sem nome'} ({p.role})</option>)}</select></label>
  {people.truncated&&<p className="text-xs text-amber-300">Lista limitada a 500 responsáveis elegíveis.</p>}
  <label className="block text-sm">Prazo<input className="block rounded border border-zinc-600 bg-zinc-900 p-2" type="date" min={people.today} value={deadline} disabled={busy} onChange={e=>{setDeadline(e.target.value);setConfirmed(false);}}/></label>
+ {people.scope.kind==='store'&&<label className="block text-sm">Meta de atingimento para esta intervenção (%) • opcional
+ <input type="number" min={0.01} max={1000} step={0.01} className="block rounded border border-zinc-600 bg-zinc-900 p-2" disabled={busy} value={quotaTarget} onChange={e=>{setQuotaTarget(e.target.value);setConfirmed(false);}}/>
+ <span className="block text-xs text-zinc-400">Se preenchida, grava a linha de base da última semana civil completa, com sete dias de venda e cota pareadas.</span></label>}
  <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo a aprovação formal e a atribuição para planejamento humano, sem execução automática.</label>
  <Button disabled={busy||!confirmed||!responsibleId||!deadline||deadline<people.today} onClick={approve}>{busy?'Registrando...':'Aprovar e delegar'}</Button>
  </div>:<p className="text-sm text-amber-300">Missão indisponível para aprovação neste estado.</p>}

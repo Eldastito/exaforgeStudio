@@ -63,6 +63,19 @@ export function composeOwnerPdf(report:Report) {
    `Aguardando validação: ${o.submitted} | Correção solicitada: ${o.correctionRequested} | Validadas: ${o.validated} | Resultado avaliado: ${o.impactAssessed}`,
    "Base parcial: "+(o.truncated?"Sim":"Não sinalizada"),"Sem nomes ou conteúdo das evidências. Avaliação qualitativa não equivale a resultado financeiro comprovado."
   ]);
+  const week=report.interventionWeek;
+  if(week)add("10. Eventos na semana de referência",[
+   `${week.period.start} a ${week.period.end}, horário de São Paulo. Eventos registrados, não intervenções únicas.`,
+   `Entregas: ${week.submitted} | Correções: ${week.correctionRequested} | Validações: ${week.validated} | Avaliações: ${week.assessed}`
+  ]);
+  const learning=report.interventionLearning??[];
+  if(learning.length)add("11. Histórico comparável declarado",[
+   "Correspondências por tipo de achado e escopo. Inclui resultados favoráveis, desfavoráveis, estáveis e inconclusivos; não é comprovação de eficácia.",
+   ...learning.map(h=>{
+    const count=(...keys:string[])=>h.rows.filter(r=>keys.includes(r.result)).reduce((n,r)=>n+r.total,0);
+    return `${h.code} | ${h.storeId?stores.find(s=>s.storeId===h.storeId)?.storeName??"Unidade":"Rede"}: ${count("improved")} melhoraram, ${count("worsened")} pioraram, ${count("stable")} estáveis e ${count("insufficient_data","not_comparable")} inconclusivos.`;
+   })
+  ]);
   return {title:"Relatório de Inteligência Executiva",subtitle:"CONFIDENCIAL | Rede completa | Leitura sob demanda em "+report.generatedAt,sections,footer:"ZapFlow - uso gerencial restrito ao destinatário autorizado. Não constitui demonstração contábil."};
 }
 export class ExecutiveOwnerPdfService {

@@ -26,14 +26,16 @@ assert.equal(layout.sections[0].title,"Vendas e cotas por loja");
 assert.equal(layout.sections[1].title,"Ações recomendadas");
 assert.equal(layout.period,"Semana de 23/11/2026 a 29/11/2026");
 const table=layout.sections[0].blocks[0];
-assert.ok(table.type==="table");
+if (table.type !== "table") throw new Error("A seção de vendas precisa começar com uma tabela.");
+// Capture the narrowed type for the async pagination test below.
+const salesTable = table;
 assert.deepEqual(table.rows[0].map(v=>v.replace(/\s/g," ")),["Loja teste","—","—","R$ 100,00","—","0"]);
 assert.ok(!/PRIVATE|NOME PRIVADO|ID PRIVADO|retailWeekly|pairedDays|collection_sellout/.test(JSON.stringify(layout)));
 assert.ok(JSON.stringify(layout.sections[1]).includes("Hipótese não comprovada"));
 
 async function checkRendering() {
   // Large networks must render on multiple pages without losing the table.
-  const large = {...layout,sections:[{title:"Vendas e cotas por loja",blocks:[{...table,rows:Array.from({length:70},(_,i)=>[`Filial de teste ${i+1}`,...table.rows[0].slice(1)])}]}]} satisfies typeof layout;
+  const large = {...layout,sections:[{title:"Vendas e cotas por loja",blocks:[{...salesTable,rows:Array.from({length:70},(_,i)=>[`Filial de teste ${i+1}`,...salesTable.rows[0].slice(1)])}]}]} satisfies typeof layout;
   const buffer = await renderExecutiveLayout({businessName:"Rede Exemplo",title:"Relatório de Inteligência Executiva",layout:large});
   assert.equal(buffer.subarray(0,5).toString(),"%PDF-");
   assert.ok((buffer.toString("latin1").match(/\/Type \/Page\b/g) || []).length>1);

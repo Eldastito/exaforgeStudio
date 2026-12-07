@@ -11,7 +11,7 @@ const REPORTS_DIR = path.join(MEDIA_DIR, "reports");
 // Gera relatórios em PDF (ex.: para o Zapp gestor entregar pelo WhatsApp). O
 // arquivo é salvo em /media/reports e servido publicamente como link.
 export class ReportPdfService {
-  private static businessName(orgId: string): string {
+  static businessName(orgId: string): string {
     try {
       const o = db.prepare("SELECT business_name FROM organization_settings WHERE organization_id = ?").get(orgId) as any;
       return o?.business_name || "Meu negócio";

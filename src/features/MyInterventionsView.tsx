@@ -1,7 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {apiFetch,currentOrgId} from '@/src/lib/api';
 import {Button} from '@/src/components/ui/button';
-import {ExecutiveDeliveryCycle} from './ExecutiveDeliveryCycle';
 import {AssignedInterventionProgress} from './ExecutiveInterventionProgress';
 import type {ExecutiveAssignedInterventionService as Assigned} from '@/src/server/ExecutiveAssignedInterventionService';
 
@@ -23,8 +22,6 @@ export function MyInterventionsView(){
  const [busy,setBusy]=useState(false);
  const [refreshVersion,setRefreshVersion]=useState(0);
  const [selected,setSelected]=useState<string|null>(null);
- const [detail,setDetail]=useState<Item|null>(null);
- const [detailError,setDetailError]=useState('');
  const [confirmed,setConfirmed]=useState<string|null>(null);
  const [startConfirmed,setStartConfirmed]=useState<string|null>(null);
  const [sending,setSending]=useState<string|null>(null);
@@ -56,17 +53,6 @@ export function MyInterventionsView(){
   setSelected(null);setConfirmed(null);setStartConfirmed(null);setSending(null);setReceiptMessage('');setReceiptError('');
   return()=>{request.current?.abort();request.current=null;};
  },[orgId,session]);
- useEffect(()=>{
-  setDetail(null);setDetailError('');
-  if(!selected||!valid())return;
-  const c=new AbortController();
-  apiFetch(endpoint+'/'+encodeURIComponent(selected),{cache:'no-store',signal:c.signal}).then(async r=>{
-   if(!r.ok)throw Error('Não foi possível consultar as entregas.');
-   const item=await r.json() as Item;
-   if(valid()&&!c.signal.aborted&&item.missionId===selected)setDetail(item);
-  }).catch(()=>{if(valid()&&!c.signal.aborted)setDetailError('Histórico de entregas indisponível.');});
-  return ()=>c.abort();
- },[selected,orgId,session,refreshVersion]);
  async function acknowledge(i:Item){
   if(!valid()||busy||request.current||i.closed||i.acknowledgedAt||confirmed!==i.missionId)return;
   const c=new AbortController();request.current=c;
@@ -124,12 +110,7 @@ export function MyInterventionsView(){
  <p className={i.startedAt?'text-sm text-emerald-300':'text-sm text-zinc-400'}>{i.startedAt?'Início declarado em '+new Date(i.startedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):i.closed?'Sem início declarado registrado':!i.acknowledgedAt?'Início depende da confirmação de recebimento':'Sem início declarado'}</p>
  {i.progress?.blocked&&<p className="text-sm text-amber-300">Impedimento declarado — consulte a atividade.</p>}
  <Button size="sm" variant="outline" aria-expanded={selected===i.missionId} onClick={()=>{setConfirmed(null);setStartConfirmed(null);setSelected(selected===i.missionId?null:i.missionId);}}>{selected===i.missionId?'Ocultar detalhes':'Consultar atividade'}</Button>
- {selected===i.missionId&&<div className="space-y-2 border-t border-zinc-700 pt-2"><p className="text-sm whitespace-pre-wrap">{i.description||'Descrição não informada.'}</p><strong className="text-sm">Critério de sucesso</strong><p className="text-sm whitespace-pre-wrap">{i.successCriterion||'Critério não informado.'}</p><p className="text-xs text-zinc-400">A situação registrada não comprova a execução ou o impacto empresarial.</p>{!i.closed&&!i.acknowledgedAt&&<div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed===i.missionId} disabled={busy||!!sending} onChange={e=>setConfirmed(e.target.checked?i.missionId:null)}/>Declaro ciência da atividade e do prazo.</label><Button disabled={busy||!!sending||confirmed!==i.missionId} onClick={()=>{void acknowledge(i);}}>{sending===i.missionId?'Registrando...':'Confirmar recebimento'}</Button></div>}{!i.closed&&i.acknowledgedAt&&!i.startedAt&&i.missionStatus==='ready'&&<div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={startConfirmed===i.missionId} disabled={busy||!!sending} onChange={e=>setStartConfirmed(e.target.checked?i.missionId:null)}/>Declaro que estou iniciando a atividade.</label><Button disabled={busy||!!sending||startConfirmed!==i.missionId} onClick={()=>{void startExecution(i);}}>{sending===i.missionId?'Registrando...':'Iniciar execução'}</Button></div>}{i.startedAt&&<AssignedInterventionProgress orgId={orgId} missionId={i.missionId} assignedAt={i.assignedAt} startedAt={i.startedAt} allowed={valid} onUpdated={()=>setRefreshVersion(n=>n+1)}/>}
- {detailError&&<p role="alert" className="text-sm text-red-300">{detailError}</p>}
- {orgId&&detail?.missionId===i.missionId&&detail.assignedAt===i.assignedAt&&detail.startedAt&&detail.delivery&&
- <ExecutiveDeliveryCycle orgId={orgId} missionId={i.missionId} assignedAt={detail.assignedAt} startedAt={detail.startedAt} data={detail.delivery}
- owner={false} enabled={!detail.closed&&detail.missionStatus==='ready'&&!!detail.progress&&!detail.progress.blocked}
- evidenceEnabled={data.evidenceEnabled===true} allowed={valid} onUpdated={()=>{setRefreshVersion(n=>n+1);}}/>}</div>}
+ {selected===i.missionId&&<div className="space-y-2 border-t border-zinc-700 pt-2"><p className="text-sm whitespace-pre-wrap">{i.description||'Descrição não informada.'}</p><strong className="text-sm">Critério de sucesso</strong><p className="text-sm whitespace-pre-wrap">{i.successCriterion||'Critério não informado.'}</p><p className="text-xs text-zinc-400">A situação registrada não comprova a execução ou o impacto empresarial.</p>{!i.closed&&!i.acknowledgedAt&&<div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed===i.missionId} disabled={busy||!!sending} onChange={e=>setConfirmed(e.target.checked?i.missionId:null)}/>Declaro ciência da atividade e do prazo.</label><Button disabled={busy||!!sending||confirmed!==i.missionId} onClick={()=>{void acknowledge(i);}}>{sending===i.missionId?'Registrando...':'Confirmar recebimento'}</Button></div>}{!i.closed&&i.acknowledgedAt&&!i.startedAt&&i.missionStatus==='ready'&&<div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={startConfirmed===i.missionId} disabled={busy||!!sending} onChange={e=>setStartConfirmed(e.target.checked?i.missionId:null)}/>Declaro que estou iniciando a atividade.</label><Button disabled={busy||!!sending||startConfirmed!==i.missionId} onClick={()=>{void startExecution(i);}}>{sending===i.missionId?'Registrando...':'Iniciar execução'}</Button></div>}{i.startedAt&&<AssignedInterventionProgress orgId={orgId} missionId={i.missionId} assignedAt={i.assignedAt} startedAt={i.startedAt} evidenceEnabled={data.evidenceEnabled===true} allowed={valid} onUpdated={()=>setRefreshVersion(n=>n+1)}/>}</div>}
  </article>)}
  <details className="text-xs text-zinc-400"><summary>Limitações da consulta</summary>{data.limitations.map((l,i)=><p key={i}>{l}</p>)}</details>
  </>}

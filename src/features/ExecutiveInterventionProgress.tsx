@@ -18,7 +18,7 @@ export function InterventionProgressHistory({progress}:{progress:Progress|undefi
  <p className="text-xs text-zinc-400">Declarações do responsável; não comprovam conclusão ou resultado.</p>
  </div>;
 }
-export function AssignedInterventionProgress({orgId,missionId,assignedAt,startedAt,allowed,onUpdated}:{orgId:string;missionId:string;assignedAt:string;startedAt:string;allowed:()=>boolean;onUpdated:()=>void}){
+export function AssignedInterventionProgress({orgId,missionId,assignedAt,startedAt,evidenceEnabled=false,allowed,onUpdated}:{orgId:string;missionId:string;assignedAt:string;startedAt:string;evidenceEnabled?:boolean;allowed:()=>boolean;onUpdated:()=>void}){
  const [detail,setDetail]=useState<Item|null>(null);
  const [choice,setChoice]=useState<ProgressKind|null>(null);
  const [confirmed,setConfirmed]=useState(false);
@@ -76,6 +76,6 @@ export function AssignedInterventionProgress({orgId,missionId,assignedAt,started
  {choice&&<label className="block text-sm">{choice==="impediment_reported"?"Descreva a dificuldade e o apoio necessário":"Descreva o avanço ou a resolução (opcional)"}<textarea className="block w-full rounded border border-zinc-700 bg-zinc-900 p-2" value={note} maxLength={2000} disabled={busy} onChange={e=>{setNote(e.target.value);setConfirmed(false);}}/><span className="text-xs text-zinc-400">Não inclua dados pessoais, senhas ou informações de clientes.</span></label>}
  {choice&&<label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} disabled={busy} onChange={e=>setConfirmed(e.target.checked)}/>Confirmo que esta declaração corresponde à situação atual.</label>}
  <Button disabled={busy||!choice||!confirmed} onClick={()=>{void record();}}>{busy?'Registrando...':choice?actions[choice]:'Registrar atualização'}</Button>
- </div>}{detail.delivery&&<ExecutiveDeliveryCycle orgId={orgId} missionId={missionId} assignedAt={assignedAt} startedAt={startedAt} data={detail.delivery} owner={false} enabled={!detail.closed&&detail.missionStatus==='ready'&&!p.blocked} allowed={valid} onUpdated={()=>{setRevision(n=>n+1);onUpdated();}}/>}</>}
+ </div>}{detail.delivery&&<ExecutiveDeliveryCycle orgId={orgId} missionId={missionId} assignedAt={assignedAt} startedAt={startedAt} data={detail.delivery} owner={false} evidenceEnabled={evidenceEnabled} enabled={!detail.closed&&detail.missionStatus==='ready'&&!p.blocked} allowed={valid} onUpdated={()=>{setRevision(n=>n+1);onUpdated();}}/>}</>}
  </section>;
 }

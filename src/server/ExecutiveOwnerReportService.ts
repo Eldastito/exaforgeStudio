@@ -40,7 +40,7 @@ export function composeExecutiveOwnerReport(snapshot: ExecutiveSnapshot) {
     limitations: [
       "Indicadores usam a janela original de cada fonte; não representam necessariamente os últimos sete dias.",
       "Ausência de sinais não comprova ausência de problemas; fontes podem estar incompletas.",
-      "Indicadores semanais por loja estão no bloco retailWeekly; conciliação completa ainda depende da cobertura das fontes.",
+      "A comparação semanal por loja depende da cobertura dos fechamentos.",
       "Recomendações são propostas para validação humana, não ações executadas.",
     ],
     sections,

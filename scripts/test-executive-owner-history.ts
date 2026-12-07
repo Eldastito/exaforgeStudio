@@ -26,12 +26,16 @@ async function main(){
    const row=db.prepare("SELECT payload_json FROM executive_owner_history WHERE organization_id=? AND id=?").get(orgA,first.id) as {payload_json:string};
    assert.ok(!row.payload_json.includes("PRIVATE_SELLER"));
    const payload=JSON.parse(row.payload_json);
+   assert.equal(payload.layout.version,1);
    assert.equal(recurringFindings(payload,{...payload,period:prev}).length,1);
    assert.equal(recurringFindings(payload,{...payload,period:{start:"2026-11-09",end:"2026-11-15"}}).length,0);
    assert.equal(recurringFindings(payload,{...payload,period:prev,findings:[{...finding,storeId:"other"}]}).length,0);
-   const encoded=JSON.stringify({...payload,period:prev});
-   db.prepare("INSERT INTO executive_owner_history(id,organization_id,created_at,period_start,period_end,expires_at,schema_version,sha256,payload_json) VALUES(?,?,?,?,?,?,?,?,?)").run(randomUUID(),orgA,new Date().toISOString(),prev.start,prev.end,"2099-01-01T00:00:00Z",1,createHash("sha256").update(encoded).digest("hex"),encoded);
+   const {layout: _layout,...legacyPayload}=payload;
+   const oldId=randomUUID();
+   const encoded=JSON.stringify({...legacyPayload,period:prev});
+   db.prepare("INSERT INTO executive_owner_history(id,organization_id,created_at,period_start,period_end,expires_at,schema_version,sha256,payload_json) VALUES(?,?,?,?,?,?,?,?,?)").run(oldId,orgA,new Date().toISOString(),prev.start,prev.end,"2099-01-01T00:00:00Z",1,createHash("sha256").update(encoded).digest("hex"),encoded);
    assert.equal(H.detail(orgA,first.id)?.recurring.length,1);
+   const oldPdf=await H.pdf(orgA,oldId);assert.equal(oldPdf?.subarray(0,5).toString(),"%PDF-");
    const pdf=await H.pdf(orgA,first.id);assert.equal(pdf?.subarray(0,5).toString(),"%PDF-");
    db.prepare("UPDATE executive_owner_history SET payload_json='{}' WHERE organization_id=? AND id=?").run(orgA,first.id);
    assert.throws(()=>H.detail(orgA,first.id),/integrity/);

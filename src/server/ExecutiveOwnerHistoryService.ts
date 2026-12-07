@@ -1,7 +1,7 @@
 import db from "./db.js";
 import { randomUUID,createHash } from "node:crypto";
 import { ExecutiveOwnerReportService } from "./ExecutiveOwnerReportService.js";
-import { composeOwnerPdf } from "./ExecutiveOwnerPdfService.js";
+import { composeOwnerPdf, composeOwnerPdfLayout, ExecutiveOwnerPdfService } from "./ExecutiveOwnerPdfService.js";
 import { ReportPdfService } from "./ReportPdfService.js";
 import { logAuthEvent } from "./auditLog.js";
 
@@ -18,7 +18,8 @@ const meta=(r:Stored)=>({id:r.id,createdAt:r.created_at,period:{start:r.period_s
  * Lazy additive table creation avoids altering the central db initializer.
  * Nothing is captured from a GET; only explicit authorized POST saves. */
 export function projectOwnerHistory(r:Report) {
-  return {pdf:composeOwnerPdf(r),findings:r.diagnosis.findings.map(f=>({code:f.code,storeId:f.storeId,priority:f.priority,observation:f.observation})),period:r.retailWeekly.periods.current,generatedAt:r.generatedAt};
+  const pdf = composeOwnerPdf(r);
+  return {pdf,layout:composeOwnerPdfLayout(r,pdf),findings:r.diagnosis.findings.map(f=>({code:f.code,storeId:f.storeId,priority:f.priority,observation:f.observation})),period:r.retailWeekly.periods.current,generatedAt:r.generatedAt};
 }
 type Payload=ReturnType<typeof projectOwnerHistory>;
 export function recurringFindings(current:Payload,previous:Payload) {
@@ -76,6 +77,7 @@ export class ExecutiveOwnerHistoryService {
   }
   static async pdf(orgId:string,id:string):Promise<Buffer|null>{
     const entry=this.read(orgId,id);if(!entry)return null;
+    if (entry.payload.layout?.version === 1) return ExecutiveOwnerPdfService.renderLayout(orgId, entry.payload.layout, true);
     const pdf:Pdf=entry.payload.pdf;
     return ReportPdfService.renderSimplePdf(orgId,{...pdf,subtitle:pdf.subtitle+" | Arquivo histórico - conteúdo preservado; PDF renderizado hoje"});
   }

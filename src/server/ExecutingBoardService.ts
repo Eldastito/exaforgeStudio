@@ -18,6 +18,7 @@
  *  - Honesto: lane vazia vem vazia; cada lane traz no máximo 8 itens + `total` (o resto é contagem).
  */
 import db from "./db.js";
+import { executionCardTitle } from "../lib/executionLanguage.js";
 import { FalaTuApprovalService } from "./FalaTuApprovalService.js";
 import { ExecutionResultsService } from "./ExecutionResultsService.js";
 import { MissionService } from "./MissionService.js";
@@ -68,6 +69,7 @@ export class ExecutingBoardService {
     const money = (amount: any, unit: any) => (amount == null ? null : full ? { amount: Number(amount), unit: unit || "BRL", restricted: false } : { amount: null, unit: unit || "BRL", restricted: true });
 
     const lanes: Record<Lane, BoardItem[]> = { needsYou: [], running: [], waiting: [], done: [] };
+    const approvedWaiting: BoardItem[] = [];
     const hiddenActions = StoreSignalScopeService.hiddenActionsFor(orgId, user); // gerente de loja: ações de OUTRA loja não são dele
 
     // ── Ações (decisões) ──
@@ -77,9 +79,9 @@ export class ExecutingBoardService {
     for (const a of approvals) {
       if (!ContextProjectionService.canSeeDomain(orgId, user, a.domain) || hiddenActions?.has(a.actionId)) continue;
       approvalIds.add(a.actionId);
-      const base = { id: a.actionId, kind: "action" as const, title: String(a.title), at: null, impact: money(a.expectedImpact, a.impactUnit), assurance: null };
-      if (a.canApprove) lanes.needsYou.push({ ...base, state: "Precisa de você", tone: "needs_you", detail: a.why || null, viewMode: "falatu" });
-      else lanes.waiting.push({ ...base, state: "Aguardando aprovação", tone: "ready", detail: a.approvalRole ? `Quem decide: perfil ${a.approvalRole}.` : "Aguarda quem tem permissão para aprovar.", viewMode: "falatu" });
+      const base = { id: a.actionId, kind: "action" as const, title: executionCardTitle(a.title, a.commandType), at: null, impact: money(a.expectedImpact, a.impactUnit), assurance: null };
+      if (a.canApprove) lanes.needsYou.push({ ...base, state: "Sua aprovação é necessária", tone: "needs_you", detail: null, viewMode: "falatu" });
+      else lanes.waiting.push({ ...base, state: "Aguardando aprovação", tone: "ready", detail: "Aguardando alguém com permissão para autorizar.", viewMode: "falatu" });
     }
 
     const objectives = ExecutionResultsService.executing(orgId, user);
@@ -91,16 +93,16 @@ export class ExecutingBoardService {
         assurance: null, viewMode: "falatu" });
     }
 
-    const recent = db.prepare(`SELECT id, domain, title, status, correlation_id, expected_impact, impact_unit, completed_at, created_at FROM decision_actions
+    const recent = db.prepare(`SELECT id, domain, title, command_type, status, correlation_id, expected_impact, impact_unit, completed_at, created_at FROM decision_actions
         WHERE organization_id = ? AND (status IN ('approved','failed') OR (status = 'done' AND datetime(completed_at) >= datetime('now', ?)))
         ORDER BY datetime(COALESCE(completed_at, created_at)) DESC LIMIT 100`).all(orgId, `-${RECENT_DONE_DAYS} days`) as any[];
     for (const a of recent) {
       if (!ContextProjectionService.canSeeDomain(orgId, user, a.domain) || approvalIds.has(a.id) || hiddenActions?.has(a.id)) continue;
-      const base = { id: a.id, kind: "action" as const, title: String(a.title), impact: money(a.expected_impact, a.impact_unit), viewMode: "falatu" };
+      const base = { id: a.id, kind: "action" as const, title: executionCardTitle(a.title, a.command_type), impact: money(a.expected_impact, a.impact_unit), viewMode: "falatu" };
       if (a.status === "failed") lanes.needsYou.push({ ...base, state: "Falhou", tone: "failed", detail: "Não deu certo — precisa de uma decisão sua.", at: asDate(a.completed_at || a.created_at), assurance: null });
       else if (a.status === "approved") {
         if (a.correlation_id && objectiveCids.has(a.correlation_id)) continue;   // já representado pelo objetivo em andamento
-        lanes.running.push({ ...base, state: "Aprovado — pronto", tone: "ready", detail: "Aprovado; entrando na execução.", at: asDate(a.created_at), assurance: null });
+        approvedWaiting.push({ ...base, state: "Aprovado, aguardando início", tone: "ready", detail: null, at: asDate(a.created_at), assurance: null });
       } else if (pending.has(a.id)) {
         lanes.waiting.push({ ...base, state: "Executado — aguardando confirmação", tone: "in_progress", detail: "Esperando a confirmação de que deu efeito.", at: asDate(a.completed_at), assurance: null });
       } else {
@@ -132,10 +134,11 @@ export class ExecutingBoardService {
       const hs = (state: string, tone: string, detail: string | null): BoardItem => ({ id: t.id, kind: "task", title: String(t.title), state, tone, detail, at: asDate(t.due_at || t.completed_at), impact: null, assurance: null, viewMode: "tarefas" });
       const overdue = t.due_at && new Date(String(t.due_at).replace(" ", "T")).getTime() < now.getTime();
       if (t.status === "fazendo") lanes.running.push(hs("Em andamento", "in_progress", overdue ? "Prazo vencido." : null));
-      else if (t.status === "a_fazer") lanes.waiting.push(hs("Na fila", "ready", overdue ? "Prazo vencido." : t.due_at ? `Prazo: ${String(t.due_at).slice(0, 10)}` : null));
+      else if (t.status === "a_fazer") lanes.waiting.push(hs("Ainda não iniciada", "ready", overdue ? "O prazo já venceu." : t.due_at ? `Prazo: ${String(t.due_at).slice(0, 10).split("-").reverse().join("/")}` : null));
       else lanes.done.push(hs("Concluída", "done", null));
     }
 
+    lanes.waiting.push(...approvedWaiting);
     const out = {} as ExecutingBoard["lanes"];
     for (const k of Object.keys(lanes) as Lane[]) out[k] = { total: lanes[k].length, items: lanes[k].slice(0, LANE_LIMIT) };
     return { lanes: out, missionsAvailable, generatedAt: now.toISOString() };

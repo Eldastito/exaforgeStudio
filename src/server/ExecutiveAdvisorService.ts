@@ -13,6 +13,8 @@ import { BusinessGoalService } from "./BusinessGoalService.js";
 import { ExecutiveBusinessSnapshotService } from "./ExecutiveBusinessSnapshotService.js";
 import { ExecutiveConstraintService } from "./ExecutiveConstraintService.js";
 
+import { domainLabel, plainSignalText, presentSignal } from "./SignalLanguage.js";
+
 /**
  * Diretor Executivo IA / Central de Agentes (Fase A da visão de SO Empresarial).
  *
@@ -28,6 +30,7 @@ REGRAS:
 - Se faltar dado para responder algo, diga claramente o que falta (ex.: "ainda não há dados de X").
 - Cite números concretos do panorama ao explicar.
 - Seja conciso e termine com uma lista curta de AÇÕES PRIORIZADAS (no máximo 5), da mais impactante para a menos.
+- Use português simples: explique o que aconteceu, por que importa e o próximo passo. Nunca mostre códigos de alerta, nomes de campos, rótulos em inglês ou erros do sistema.
 - Tom de conselheiro de confiança: honesto, sem enrolação, sem jargão.`;
 
   /**
@@ -328,7 +331,7 @@ ${lines.join("\n")}`;
       const items = this.learnedEffectiveness(orgId);
       if (!items.length) return "";
       const lines = items.slice(0, 12).map((it) =>
-        `- [${it.domain}] ${it.recommendedAction} (tipo ${it.patternType}): eficácia ${Math.round(it.effectiveness * 100)}% em ${it.acted} ação(ões) — funcionou ${it.worked}, sem efeito ${it.noEffect}, piorou ${it.backfired}`);
+        `- [${domainLabel(it.domain)}] ${it.recommendedAction}: eficácia ${Math.round(it.effectiveness * 100)}% em ${it.acted} ação(ões) — funcionou ${it.worked}, sem efeito ${it.noEffect}, piorou ${it.backfired}`);
       return `\n\n=== O QUE COSTUMA FUNCIONAR (eficácia aprendida por tipo de ação; use p/ priorizar o que resolve; fatos) ===\n${lines.join("\n")}`;
     } catch { return ""; }
   }
@@ -351,10 +354,10 @@ ${lines.join("\n")}`;
           // fato e a ação seguem visíveis, e impactos não-monetários (un) também.
           if (p.impact.unit === "BRL") imp = money ? ` (impacto R$ ${p.impact.amount})` : "";
           else if (p.impact.unit === "units") imp = ` (impacto ${p.impact.amount} un)`;
-          else imp = ` (impacto ${p.impact.amount}${p.impact.unit ? ` ${p.impact.unit}` : ""})`;
+          else imp = ` (impacto ${p.impact.amount})`;
         }
-        const act = p.recommendedAction ? ` → ${p.recommendedAction}` : "";
-        return `- [${p.domain}] ${p.interpretation || p.fact}${imp}${act}`;
+        const view = p.presentation;
+        return `- [${view.domainLabel}] ${view.title}${imp}. ${view.meaning} Próximo passo: ${view.actionLabel}.`;
       });
       return `\n\n=== PRIORIDADES DO NEGÓCIO (Pareto dos sinais abertos de todos os domínios; fatos, não invente número) ===\n${lines.join("\n")}`;
     } catch { return ""; }
@@ -371,7 +374,7 @@ ${lines.join("\n")}`;
       if (!RetailPatternMemoryService.isEnabled(orgId)) return "";
       const patterns = RetailPatternMemoryService.list(orgId, { status: "validated" });
       if (!patterns.length) return "";
-      const lines = patterns.slice(0, 12).map((p: any) => `- [${p.pattern_type}] ${p.description || ""} (confiança ${Math.round(Number(p.confidence) * 100)}%, visto ${p.occurrences}x)`);
+      const lines = patterns.slice(0, 12).map((p: any) => `- [${presentSignal({signalType:p.pattern_type,domain:"retail_ops"}).title}] ${plainSignalText(p.description || "")} (confiança ${Math.round(Number(p.confidence) * 100)}%, visto ${p.occurrences}x)`);
       return `\n\n=== PADRÕES APRENDIDOS DA LOJA (recorrência determinística; use como contexto, não invente número) ===\n${lines.join("\n")}`;
     } catch { return ""; }
   }
@@ -388,8 +391,9 @@ ${lines.join("\n")}`;
   static async ask(orgId: string, question: string, opts: { canSeeMoney?: boolean; userId?: string } = {}): Promise<string> {
     const q = String(question || "").trim();
     if (!q) return "Faça uma pergunta sobre o seu negócio (ex.: \"por que minhas vendas caíram?\").";
-    const answer = await this.computeAnswer(orgId, q, opts);
-    if (answer === null) return "Não consegui analisar agora. Tente novamente em instantes.";
+    const raw = await this.computeAnswer(orgId, q, opts);
+    if (raw === null) return "Não consegui analisar agora. Tente novamente em instantes.";
+    const answer = plainSignalText(raw);
     // Persiste a Q&A no RAG do perfil (opt-in falatu_rag_enabled, só com userId).
     // Best-effort: memória NUNCA derruba a resposta ao usuário.
     if (opts.userId) {
@@ -428,7 +432,7 @@ PERGUNTA DO GESTOR:
 
 Sua resposta (com números do panorama + ações priorizadas):`;
     try {
-      return (await chat(prompt, { temperature: 0.3 })).trim();
+      return plainSignalText((await chat(prompt, { temperature: 0.3 })).trim());
     } catch (e) {
       console.error("[DiretorIA] Falha ao responder:", e);
       return null;
@@ -464,7 +468,7 @@ Gere o PLANO DE AÇÃO 30 / 60 / 90 dias EM 3 BLOCOS, cada um com:
 
 Para cada ação, escreva 1 linha começando com um verbo de comando e, quando fizer sentido, cite o número da auditoria que justifica (ex.: "porque IQR de Comercial está em 66, com X orçamentos parados"). NÃO invente números — use só os que aparecem acima.`;
     try {
-      return (await chat(prompt, { temperature: 0.3 })).trim();
+      return plainSignalText((await chat(prompt, { temperature: 0.3 })).trim());
     } catch (e) {
       console.error("[DiretorIA] Falha no plano 30/60/90:", e);
       return "Não consegui gerar o plano agora. Tente novamente em instantes.";
@@ -522,7 +526,7 @@ Gere o BRIEFING DE HOJE em 3 blocos curtos, com base SOMENTE no panorama:
 3. 🎯 Ações prioritárias de hoje (até 5, objetivas).
 Não invente nada; se faltar dado, indique.`;
     try {
-      return (await chat(prompt, { temperature: 0.3 })).trim();
+      return plainSignalText((await chat(prompt, { temperature: 0.3 })).trim());
     } catch (e) {
       console.error("[DiretorIA] Falha no briefing:", e);
       return "Não consegui gerar o briefing agora.";

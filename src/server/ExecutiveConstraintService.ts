@@ -1,5 +1,6 @@
 import { ExecutiveBusinessSnapshotService } from "./ExecutiveBusinessSnapshotService.js";
 import { ImpactPrioritizationService } from "./ImpactPrioritizationService.js";
+import type { SignalPresentation } from "./SignalLanguage.js";
 import type { ExecutivePillar } from "./BusinessGoalService.js";
 
 /**
@@ -35,6 +36,7 @@ export interface ExecutiveConstraint {
   score: number;
   impactLevel: string;
   impactLevelLabel: string;
+  presentation: SignalPresentation;
   fact: string;
   interpretation: string;
   basis: string;
@@ -102,12 +104,12 @@ export class ExecutiveConstraintService {
         constraint = {
           signalId: c.signalId, domain: c.domain, pillar: pillarForDomain(c.domain), type: c.signalType,
           severity: sevById.get(c.signalId) ?? "", score: c.score, impactLevel: c.impactLevel, impactLevelLabel: c.impactLevelLabel,
-          fact: c.fact, interpretation: c.interpretation, basis: c.basis ?? null,
-          recommendedAction: c.recommendedAction, impact,
+          presentation: c.presentation, fact: c.presentation.title, interpretation: c.presentation.meaning, basis: c.basis ?? null,
+          recommendedAction: c.presentation.known ? c.presentation.actionLabel : c.recommendedAction, impact,
           threatensGoal: c.affectedGoal ?? null,
           // HIPÓTESE (§5): é o desvio de maior prioridade — resolvê-lo primeiro é a
           // aposta, não uma causa provada de que destrava os demais.
-          rationale: "hypothesis: maior prioridade entre os desvios abertos (score/SLA/irreversibilidade/meta ameaçada). Resolver primeiro é a aposta, não causa provada.",
+          rationale: "Hipótese: é o primeiro ponto a investigar. Ainda não sabemos se tratá-lo resolverá os demais problemas.",
         };
       }
     } catch { /* sem priorização disponível → constraint null (honesto) */ }

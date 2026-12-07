@@ -1,3 +1,4 @@
+import { executionStepTitle } from "../lib/executionLanguage.js";
 import { randomUUID } from "crypto";
 import db from "./db.js";
 import { logAuthEvent } from "./auditLog.js";
@@ -450,7 +451,7 @@ export class ProcessRuntimeService {
     const payload = { ...(inst.context || {}), instanceId };
 
     const proposed = DecisionActionService.propose(orgId, {
-      domain: "runtime", actionType: `runtime_step_${step.id}`.slice(0, 60), title: `Runtime step ${step.id} (inst ${instanceId.slice(0, 8)})`,
+      domain: "runtime", actionType: `runtime_step_${step.id}`.slice(0, 60), title: executionStepTitle(step.commandType),
       commandType: step.commandType, commandPayload: payload,
       basis: "fact",
     });

@@ -58,7 +58,7 @@ async function main() {
   const con = ExecutiveConstraintService.assess(O);
   check("F5.1 pior pilar = Financeiro", con.worstPillar?.pillar === "finance");
   check("F5.2 restrição = o desvio financeiro", con.constraint?.type === "overdue_spike" && con.constraint?.pillar === "finance");
-  check("F5.3 restrição rotulada HIPÓTESE (não causa provada)", (con.constraint?.rationale || "").startsWith("hypothesis"));
+  check("F5.3 restrição rotulada HIPÓTESE (não causa provada)", (con.constraint?.rationale || "").startsWith("Hipótese:") && (con.constraint?.rationale || "").includes("Ainda não sabemos"));
   check("F5.4 restrição ameaça a meta de receita", con.constraint?.threatensGoal?.metric === "revenue");
 
   // ── F6: missão SUGERIDA (nunca criada) pra recuperar a meta ameaçada ──

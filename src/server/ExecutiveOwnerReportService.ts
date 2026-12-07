@@ -24,7 +24,7 @@ export function composeExecutiveOwnerReport(snapshot: ExecutiveSnapshot) {
   const sections = pillars.map(key => {
     const p = snapshot.pillars[key];
     const indicators = p.indicators.map(i => ({
-      metricKey: i.metricKey ?? null, unit: i.unit ?? null,
+      metricKey: i.metricKey ?? null, label: typeof i.label === "string" ? i.label : null, unit: i.unit ?? null,
       value: i.availability === "available" && i.basis !== "unknown" && !i.redacted && typeof i.value === "number" && Number.isFinite(i.value) ? i.value : null,
       basis: i.basis ?? "unknown", availability: i.availability ?? "unavailable",
       evidence: i.source ?? null,

@@ -1,3 +1,4 @@
+import { domainLabel, plainSignalText, presentSignal } from "../server/SignalLanguage.js";
 import React, { useEffect, useState, useRef } from 'react';
 import { apiFetch } from '@/src/lib/api';
 import { Button } from '@/src/components/ui/button';
@@ -11,11 +12,10 @@ import { ExecutiveOwnerCenter, canShowOwnerCenter } from './ExecutiveOwnerCenter
 type Msg = { role: 'user' | 'ai'; text: string };
 type Tab = 'relatorio' | 'empresa' | 'conversar' | 'decidir' | 'plano' | 'funciona' | 'operacoes' | 'recuperacao';
 
-const DOMAIN_LABEL: Record<string, string> = {
-  finance: 'Finanças', production: 'Produção', procurement: 'Compras', inventory: 'Estoque',
-  sales: 'Vendas', retail_ops: 'Varejo', tasks: 'Tarefas', people: 'Pessoas', agenda: 'Agenda',
-};
-const domLabel = (d: string) => DOMAIN_LABEL[d] || d;
+const domLabel = domainLabel;
+const actionLabels: Record<string, string> = {create_task:'Criar tarefa', collection:'Preparar cobrança', prepare_purchase:'Preparar pedido de compra', retail_transfer:'Preparar transferência', propose_upgrade:'Ver opções de plano', recommendation:'Recomendação', follow_up:'Acompanhar cliente'};
+const actionLabel = (code: string) => Object.hasOwn(actionLabels, code) ? actionLabels[code] : 'Ação de acompanhamento';
+const noticeCount = (critical: number, risks: number) => [critical ? `${critical} ${critical === 1 ? 'alerta crítico' : 'alertas críticos'}` : '', risks ? `${risks} ${risks === 1 ? 'risco' : 'riscos'}` : ''].filter(Boolean).join(' e ');
 
 const SUGESTOES = [
   'Por que minhas vendas mudaram este mês?',
@@ -102,7 +102,7 @@ function VisionCard({ vision, onSaved }: { vision: any; onSaved: () => void }) {
       const r = await apiFetch('/api/executive/vision', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ statement, horizon, strategicPriority: priority }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error || 'Falha ao salvar.');
       toast.success('Visão atualizada.'); setEditing(false); onSaved();
-    } catch (e: any) { toast.error(String(e?.message || e)); } finally { setSaving(false); }
+    } catch (e: any) { toast.error('Não foi possível salvar a visão. Confira os campos e tente novamente.'); } finally { setSaving(false); }
   };
 
   const inputCls = 'w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-indigo-500 focus:outline-none';
@@ -286,7 +286,7 @@ function IdoCard() {
       const r = await apiFetch('/api/operational-dependency/assess', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers }) });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Falha ao registrar');
       toast.success('Diagnóstico registrado.'); setExpanded(false); await load();
-    } catch (e: any) { toast.error(e.message || 'Erro'); }
+    } catch (e: any) { toast.error('Não foi possível registrar o diagnóstico. Tente novamente.'); }
     finally { setBusy(false); }
   };
   const saveTarget = async () => {
@@ -388,6 +388,9 @@ function MinhaEmpresaTab() {
   const pillars = ['commercial', 'operations', 'finance'].map(k => snap.pillars[k]).filter(Boolean);
   const worst = con?.worstPillar;
   const constraint = con?.constraint;
+  // Tolerates a rolling deploy: old servers returned the raw code in fact.
+  const priority = constraint?.presentation ?? (constraint ? presentSignal({signalType:constraint.type,domain:constraint.domain}) : null);
+  const alertCount = worst && noticeCount(worst.criticalCount, worst.riskCount);
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-5">
@@ -399,12 +402,14 @@ function MinhaEmpresaTab() {
       {(worst || constraint) ? (
         <div className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3">
           <div className="text-xs uppercase tracking-wide text-zinc-400 flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5 text-amber-400" /> Onde focar</div>
-          {worst && <div className="text-sm text-zinc-200 mt-1">Pilar em pior forma: <span className="font-semibold">{PILLAR_PT_UI[worst.pillar] || worst.pillar}</span> <span className="text-zinc-500">({worst.criticalCount} crítico(s), {worst.riskCount} risco(s))</span></div>}
-          {constraint && (
+          {worst && <div className="text-sm text-zinc-200 mt-1">Área que precisa de atenção: <span className="font-semibold">{PILLAR_PT_UI[worst.pillar] || "Gestão do negócio"}</span>{alertCount && <span className="text-zinc-500"> ({alertCount})</span>}</div>}
+          {constraint && priority && (
             <div className="text-sm text-zinc-300 mt-1.5">
-              <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-amber-950/50 border border-amber-800 text-amber-300 mr-1.5">hipótese</span>
-              Prioridade nº1: <span className="text-zinc-100">{constraint.fact}</span> → {constraint.recommendedAction}
-              {constraint.threatensGoal && <span className="text-zinc-500"> (ameaça a meta “{constraint.threatensGoal.label}”, gap {constraint.threatensGoal.gapPct}%)</span>}
+              <span className="inline-block text-[11px] px-1.5 py-0.5 rounded bg-amber-950/50 border border-amber-800 text-amber-300 mr-1.5">Sugestão</span>
+              <span className="text-zinc-100">{priority.title}</span>
+              <p className="mt-1 text-zinc-400">{priority.meaning}</p>
+              <p className="mt-1">Próximo passo: {priority.actionLabel}.</p>
+              {constraint.threatensGoal && <span className="text-zinc-500"> (meta “{constraint.threatensGoal.label}” está {constraint.threatensGoal.gapPct}% abaixo do esperado)</span>}
             </div>
           )}
         </div>
@@ -528,14 +533,14 @@ function ConversarTab() {
           {loadingBriefing ? (
             <p className="text-sm text-zinc-500">Analisando seu negócio…</p>
           ) : (
-            <p className="text-sm text-zinc-200 whitespace-pre-wrap leading-relaxed">{briefing || 'Sem dados suficientes ainda. Conforme o sistema for usado, o briefing fica mais rico.'}</p>
+            <p className="text-sm text-zinc-200 whitespace-pre-wrap leading-relaxed">{plainSignalText(briefing || '') || 'Sem dados suficientes ainda. Conforme o sistema for usado, o briefing fica mais rico.'}</p>
           )}
         </div>
 
         {messages.map((m, i) => (
           <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
             <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap leading-relaxed ${m.role === 'user' ? 'bg-indigo-600 text-white rounded-tr-sm' : 'bg-zinc-800 text-zinc-100 rounded-tl-sm border border-zinc-700'}`}>
-              {m.text}
+              {m.role === 'ai' ? plainSignalText(m.text) : m.text}
             </div>
           </div>
         ))}
@@ -570,11 +575,17 @@ function ConversarTab() {
 
 // ===== Aba: Plano de Ação (prioridades C3 + aprovações C2a + esperado×realizado C2b) =====
 const brl = (n: number) => `R$ ${(Number(n) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtImpact = (impact: any) => impact == null ? '—' : impact.unit === 'BRL' ? brl(impact.amount) : `${impact.amount} ${impact.unit || ''}`.trim();
+const fmtImpact = (impact: any) => {
+  if (impact?.amount == null) return '—';
+  if (impact.unit === 'BRL') return brl(impact.amount);
+  const units:Record<string,string> = {units:'unidades',items:'itens',percent:'%',minutes:'minutos',days:'dias',count:'registros'};
+  const unit = Object.hasOwn(units, impact.unit) ? units[impact.unit] : '';
+  return `${impact.amount} ${unit}`.trim();
+};
 const policyLabel = (a: any) => {
   if (!a) return null;
   const p = a.policy;
-  return p === 'none' ? 'Sem aprovação' : p === 'single' ? '1 aprovação' : p === 'two_step' ? '2 aprovações' : p === 'role' ? `Perfil ${a.requiredRole || 'gestor'}` : String(p);
+  return p === 'none' ? 'Sem aprovação' : p === 'single' ? '1 aprovação' : p === 'two_step' ? '2 aprovações' : p === 'role' ? (a.requiredRole === 'owner' ? 'Aprovação do proprietário' : a.requiredRole === 'admin' ? 'Aprovação do administrador' : 'Aprovação de responsável autorizado') : 'Revisão necessária';
 };
 
 // ===== Aba: O que funciona (eficácia aprendida por tipo de ação) =====
@@ -608,7 +619,7 @@ function FuncionaTab() {
                 <div key={`${it.domain}-${it.actionType}`} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-800/40 px-2 py-0.5 text-[11px] text-zinc-400">{domLabel(it.domain)}</span>
-                    <span className="text-sm text-zinc-200">{it.actionType}</span>
+                    <span className="text-sm text-zinc-200">{actionLabel(it.actionType)}</span>
                     <span className="text-[11px] text-zinc-400">{verdictLabel[it.verdict]}</span>
                   </div>
                   <div className="mt-1 text-[11px] text-zinc-500">
@@ -636,7 +647,7 @@ function FuncionaTab() {
                   <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-medium ${effCls(it.effectiveness)}`}>eficácia {Math.round(it.effectiveness * 100)}%</span>
                   <span className="text-[11px] text-zinc-500">em {it.acted} ação{it.acted > 1 ? 'ões' : ''}</span>
                 </div>
-                <p className="mt-1 text-sm text-zinc-200">{it.recommendedAction}</p>
+                <p className="mt-1 text-sm text-zinc-200">{plainSignalText(it.recommendedAction || "Revisar ação")}</p>
                 <div className="mt-1 flex items-center gap-3 text-[11px] text-zinc-500">
                   <span className="text-emerald-400">✓ funcionou {it.worked}</span>
                   <span>• sem efeito {it.noEffect}</span>
@@ -681,7 +692,7 @@ function PlanoDeAcaoTab() {
     setBusy(id);
     try {
       const r = await apiFetch(`/api/actions/${id}/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-      if (!r.ok) { const e = await r.json().catch(() => ({})); toast.error(e.error || 'Não foi possível concluir a operação.'); return; }
+      if (!r.ok) { toast.error('Não foi possível concluir a operação. Confira os dados e tente novamente.'); return; }
       toast.success(okMsg);
       load();
     } catch { toast.error('Falha de conexão.'); }
@@ -702,8 +713,8 @@ function PlanoDeAcaoTab() {
     try {
       const r = await apiFetch(`/api/actions/${id}/prepare`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(d.error || 'Não foi possível preparar.'); return; }
-      toast.success(d.result?.summary || 'Comando preparado (rascunho). Nada foi enviado.');
+      if (!r.ok) { toast.error('Não foi possível preparar a ação. Tente novamente.'); return; }
+      toast.success('Ação preparada como rascunho. Nada foi enviado.');
       load();
     } catch { toast.error('Falha de conexão.'); }
     finally { setBusy(''); }
@@ -756,12 +767,12 @@ function PlanoDeAcaoTab() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-bold text-indigo-300 bg-indigo-500/10 rounded px-1.5 py-0.5">#{p.rank}</span>
-                      <span className="text-sm font-medium text-zinc-100">{p.recommendedAction}</span>
-                      <span className="text-[11px] text-zinc-500 uppercase tracking-wide">{p.domain}</span>
+                      <span className="text-sm font-medium text-zinc-100">{(p.presentation || presentSignal({signalType:p.signalType,domain:p.domain})).title}</span>
+                      <span className="text-[11px] text-zinc-500 uppercase tracking-wide">{domLabel(p.domain)}</span>
                       {p.override && <span className="text-[11px] text-rose-300 bg-rose-500/10 rounded px-1.5 py-0.5">crítico</span>}
                     </div>
-                    <p className="text-xs text-zinc-400 mt-1">{p.interpretation}</p>
-                    <p className="text-[11px] text-zinc-600 mt-1">{p.reason}</p>
+                    <p className="text-xs text-zinc-400 mt-1">{(p.presentation || presentSignal({signalType:p.signalType,domain:p.domain})).meaning}</p>
+                    <p className="text-[11px] text-zinc-600 mt-1">Próximo passo: {(p.presentation || presentSignal({signalType:p.signalType,domain:p.domain})).actionLabel}.</p>
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-sm font-semibold text-zinc-100">{fmtImpact(p.impact)}</p>
@@ -769,7 +780,7 @@ function PlanoDeAcaoTab() {
                     {p.approvalNeeded && <p className="text-[11px] text-amber-400/80 mt-0.5">{policyLabel(p.approvalNeeded)}</p>}
                   </div>
                 </div>
-                <p className="text-[11px] text-zinc-600 mt-2 flex items-center gap-1"><span className="text-zinc-500">Como medir:</span> {p.howMeasured}</p>
+                <p className="text-[11px] text-zinc-600 mt-2 flex items-center gap-1"><span className="text-zinc-500">Como medir:</span> Compare o resultado com o esperado ao concluir a ação.</p>
               </div>
             ))}
           </div>
@@ -787,8 +798,8 @@ function PlanoDeAcaoTab() {
               <div key={a.id} className="rounded-xl border border-amber-500/20 bg-amber-500/[0.03] p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-zinc-100">{a.title}</p>
-                    <p className="text-[11px] text-zinc-500 mt-0.5">{a.domain} · {a.action_type} · {policyLabel({ policy: a.approval_policy, requiredRole: a.approval_role })}</p>
+                    <p className="text-sm font-medium text-zinc-100">{plainSignalText(a.title || "Ação de acompanhamento")}</p>
+                    <p className="text-[11px] text-zinc-500 mt-0.5">{domLabel(a.domain)} · {actionLabel(a.action_type)} · {policyLabel({ policy: a.approval_policy, requiredRole: a.approval_role })}</p>
                     {a.expected_impact != null && <p className="text-[11px] text-zinc-500 mt-0.5">Impacto esperado: {brl(a.expected_impact)}</p>}
                   </div>
                 </div>
@@ -815,8 +826,8 @@ function PlanoDeAcaoTab() {
           <div className="space-y-2">
             {approved.map((a) => (
               <div key={a.id} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
-                <p className="text-sm font-medium text-zinc-100">{a.title}</p>
-                <p className="text-[11px] text-zinc-500 mt-0.5">{a.domain} · esperado {a.expected_impact != null ? brl(a.expected_impact) : '—'}{a.executed_at ? ' · preparada' : ''}</p>
+                <p className="text-sm font-medium text-zinc-100">{plainSignalText(a.title || "Ação de acompanhamento")}</p>
+                <p className="text-[11px] text-zinc-500 mt-0.5">{domLabel(a.domain)} · esperado {a.expected_impact != null ? brl(a.expected_impact) : '—'}{a.executed_at ? ' · preparada' : ''}</p>
                 <div className="flex gap-2 mt-2 items-center flex-wrap">
                   {a.command_type && (
                     <Button onClick={() => prepare(a.id)} disabled={busy === a.id} className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 h-8 px-3 text-xs border border-zinc-700"><Sparkles className="h-3.5 w-3.5 mr-1" /> Preparar</Button>
@@ -911,7 +922,7 @@ function OperacoesTab() {
       // Runtime não habilitado (flag off) → 403 uniforme
       if (oR.status === 403) {
         const j = await oR.json().catch(() => ({}));
-        setGateError(j?.error || 'Execution Runtime não está habilitado para esta organização.');
+        setGateError('Este recurso não está disponível para esta empresa ou para o seu perfil.');
         return;
       }
       const [o, e, i, c, k] = await Promise.all([
@@ -1007,12 +1018,12 @@ function OperacoesTab() {
               {exceptions.map((e) => (
                 <div key={`${e.source}:${e.id}`} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${exceptionColor(e.category)}`}>{EXCEPTION_LABEL[e.category] || e.category}</span>
+                    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${exceptionColor(e.category)}`}>{EXCEPTION_LABEL[e.category] || "Ponto de atenção"}</span>
                     <span className="text-[11px] text-zinc-500">{sourceLabel(e.source)}</span>
                     {e.since && <span className="text-[11px] text-zinc-500 inline-flex items-center gap-1"><Clock className="h-3 w-3" /> {relativeTime(e.since)}</span>}
                   </div>
-                  <p className="mt-1 text-sm text-zinc-200">{e.subject}</p>
-                  <p className="mt-1 text-xs text-zinc-400 italic">{e.recommendedAction}</p>
+                  <p className="mt-1 text-sm text-zinc-200">{plainSignalText(e.subject || "Atenção necessária")}</p>
+                  <p className="mt-1 text-xs text-zinc-400 italic">{plainSignalText(e.recommendedAction || "Confira o que aconteceu.")}</p>
                 </div>
               ))}
             </div>
@@ -1236,10 +1247,10 @@ function sourceLabel(s: string): string {
   switch (s) {
     case 'process_escalated': return 'Processo escalado';
     case 'process_failed': return 'Processo falhou';
-    case 'action_overdue': return 'Ação com deadline vencido';
+    case 'action_overdue': return 'Ação com prazo vencido';
     case 'job_dead_letter': return 'Tarefa que falhou repetidamente';
     case 'confirmation_timeout': return 'Confirmação vencida';
-    default: return s;
+    default: return 'Alerta de operação';
   }
 }
 
@@ -1310,7 +1321,7 @@ function RecuperacaoTab() {
     ]).then(async ([mR, pR, tR, aR]) => {
       if (mR.status === 403) {
         const j = await mR.json().catch(() => ({}));
-        setGateError(j?.error || 'Execution Runtime não está habilitado para esta organização.');
+        setGateError('Este recurso não está disponível para esta empresa ou para o seu perfil.');
         return;
       }
       const [m, p, t, a] = await Promise.all([
@@ -1343,12 +1354,12 @@ function RecuperacaoTab() {
         body: JSON.stringify(messageOverride ? { messageOverride } : {}),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(j?.error || 'Erro ao aprovar.'); return; }
+      if (!r.ok) { toast.error('Não foi possível aprovar a proposta.'); return; }
       if (j.sent) toast.success('Mensagem enviada!');
-      else toast.info(j.error || 'Aprovado mas envio falhou. Verifique o sinal.');
+      else toast.info('Proposta aprovada, mas a mensagem não foi enviada. Confira a conexão.');
       setEditingProposal(null);
       load();
-    } catch (e: any) { toast.error(e?.message || 'Erro ao aprovar.'); }
+    } catch (e: any) { toast.error('Não foi possível aprovar a proposta.'); }
     finally { markBusy(id, false); }
   };
 
@@ -1361,10 +1372,10 @@ function RecuperacaoTab() {
         body: JSON.stringify({}),
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(j?.error || 'Erro ao dispensar.'); return; }
+      if (!r.ok) { toast.error('Não foi possível dispensar a proposta.'); return; }
       toast.success('Proposta dispensada.');
       load();
-    } catch (e: any) { toast.error(e?.message || 'Erro ao dispensar.'); }
+    } catch (e: any) { toast.error('Não foi possível dispensar a proposta.'); }
     finally { markBusy(id, false); }
   };
 
@@ -1372,10 +1383,10 @@ function RecuperacaoTab() {
     try {
       const r = await apiFetch('/api/runtime/sales-recovery/detect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { toast.error(j?.error || 'Erro na detecção.'); return; }
-      toast.success(`Detecção: ${j.detected || 0} deals; ${j.proposed || 0} propostas novas.`);
+      if (!r.ok) { toast.error('Não foi possível buscar novas oportunidades.'); return; }
+      toast.success(`Detecção: ${j.detected || 0} oportunidades; ${j.proposed || 0} propostas novas.`);
       load();
-    } catch (e: any) { toast.error(e?.message || 'Erro na detecção.'); }
+    } catch (e: any) { toast.error('Não foi possível buscar novas oportunidades.'); }
   };
 
   if (loading) return <div className="flex-1 flex items-center justify-center text-zinc-500"><RefreshCw className="h-5 w-5 animate-spin mr-2" /> Carregando Recuperação…</div>;
@@ -1462,7 +1473,7 @@ function RecuperacaoTab() {
                   <div key={p.id} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4 space-y-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-medium text-zinc-100">{ev.contactName || ev.phone || 'Sem nome'}</span>
-                      <span className="text-[11px] text-zinc-500">{STAGE_LABEL[ev.stage] || ev.stage} · parado há {ev.daysStalled || 0}d</span>
+                      <span className="text-[11px] text-zinc-500">{STAGE_LABEL[ev.stage] || "Etapa não informada"} · parado há {ev.daysStalled || 0}d</span>
                       <span className="text-[11px] px-1.5 py-0.5 rounded border border-indigo-500/30 text-indigo-300 bg-indigo-500/10">Tentativa {attempt}/3</span>
                       {ev.messageSource === 'llm' && <span className="text-[11px] text-emerald-400 inline-flex items-center gap-1"><Sparkles className="h-3 w-3" /> LLM</span>}
                       {ev.messageSource === 'template' && <span className="text-[11px] text-zinc-500">template</span>}
@@ -1598,7 +1609,7 @@ function DecidirTab() {
       const d = await r.json();
       if (!r.ok) throw new Error(d?.error || 'Falha na análise.');
       setOut(d);
-    } catch (e: any) { toast.error(String(e?.message || e)); } finally { setLoading(false); }
+    } catch (e: any) { toast.error('Não foi possível analisar a decisão. Tente novamente.'); } finally { setLoading(false); }
   };
 
   const inputCls = 'w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-indigo-500 focus:outline-none';

@@ -21,6 +21,7 @@
  * derivado por query (RN-004); isolado por org.
  */
 import db from "./db.js";
+import { executionCardTitle } from "../lib/executionLanguage.js";
 import { ProcessRuntimeService } from "./ProcessRuntimeService.js";
 import { ContextProjectionService } from "./ContextProjectionService.js";
 import { UnifiedImpactLedgerService } from "./UnifiedImpactLedgerService.js";
@@ -155,10 +156,10 @@ export class ExecutionResultsService {
   /** Resolve o objetivo do fio: a decisão que o abriu (título/impacto/domínio). */
   private static resolveObjective(orgId: string, correlationId: string): { title: string; expected_impact: number | null; impact_unit: string | null; domain: string | null } | null {
     const a = db.prepare(
-      `SELECT title, expected_impact, impact_unit, domain FROM decision_actions
+      `SELECT title, command_type, expected_impact, impact_unit, domain FROM decision_actions
         WHERE organization_id = ? AND correlation_id = ? ORDER BY created_at DESC LIMIT 1`
     ).get(orgId, correlationId) as any;
-    if (a) return { title: a.title, expected_impact: a.expected_impact ?? null, impact_unit: a.impact_unit ?? null, domain: a.domain ?? null };
+    if (a) return { title: executionCardTitle(a.title, a.command_type), expected_impact: a.expected_impact ?? null, impact_unit: a.impact_unit ?? null, domain: a.domain ?? null };
     // Sem decisão? Herda o domínio do sinal de origem (pra não vazar no role-scope).
     const s = db.prepare(`SELECT domain FROM business_signals WHERE organization_id = ? AND correlation_id = ? LIMIT 1`).get(orgId, correlationId) as any;
     return s ? { title: "", expected_impact: null, impact_unit: null, domain: s.domain ?? null } : null;

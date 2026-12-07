@@ -40,7 +40,7 @@ type Entry = {
 };
 
 export const DOMAIN_LABEL: Record<string, string> = {
-  finance: "Finanças", production: "Produção", procurement: "Compras", inventory: "Estoque", sales: "Vendas",
+  finance: "Finanças", production: "Produção", procurement: "Compras", inventory: "Estoque", sales: "Vendas", executive: "Gestão do negócio",
   retail_ops: "Varejo", retail_floor: "Atendimento de Loja", retail: "Varejo", tasks: "Tarefas", people: "Pessoas",
   agenda: "Agenda", consumption: "Consumo", security: "Segurança", compliance: "Compliance", collection: "Cobrança",
   clinic: "Clínica", education: "Escola", runtime: "Automações", platform: "Plataforma", plan: "Seu plano",
@@ -48,10 +48,11 @@ export const DOMAIN_LABEL: Record<string, string> = {
   sales_recovery: "Recuperação de vendas", recovery: "Recuperação", operations: "Operação", churn: "Clientes", legal: "Jurídico",
   beauty: "Beleza", prospect: "Prospecção", mission: "Missões", learning: "Aprendizado",
 };
-export const domainLabel = (d: string | null | undefined): string => DOMAIN_LABEL[String(d || "")] || "Seu negócio";
+export const domainLabel = (d: string | null | undefined): string => Object.hasOwn(DOMAIN_LABEL, String(d || "")) ? DOMAIN_LABEL[String(d || "")] : "Seu negócio";
 
-const inStore = (ev: any, base: string) => (ev?.store ? `${base} — ${ev.store}` : base);
-const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : null);
+const inStore = (ev: any, base: string) =>
+  typeof ev?.store === "string" && ev.store.trim() ? `${base} — ${plainSignalText(ev.store.trim())}` : base;
+const num = (v: any) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
 
 const CATALOG: Record<string, Entry> = {
   // ── Estoque / reposição ─────────────────────────────────────────────────
@@ -276,8 +277,12 @@ export function presentSignal(input: SignalInput): SignalPresentation {
   const type = String(input.signalType || "");
   const domain = String(input.domain || "");
   const ev = input.evidence && typeof input.evidence === "object" ? input.evidence : {};
-  let entry: Entry | undefined = CATALOG[type];
-  if (!entry && domain === "runtime") entry = RUNTIME_BY_CATEGORY[String(ev.category || "")] || RUNTIME_BY_CATEGORY[type];
+  let entry: Entry | undefined = Object.hasOwn(CATALOG, type) ? CATALOG[type] : undefined;
+  if (!entry && domain === "runtime") {
+    const category = String(ev.category || type);
+    if (Object.hasOwn(RUNTIME_BY_CATEGORY, category)) entry = RUNTIME_BY_CATEGORY[category];
+    else if (Object.hasOwn(RUNTIME_BY_CATEGORY, type)) entry = RUNTIME_BY_CATEGORY[type];
+  }
   const dl = domainLabel(domain);
   if (entry) {
     let title: string;
@@ -287,7 +292,8 @@ export function presentSignal(input: SignalInput): SignalPresentation {
     try { actionWillDo = entry.actionWillDoWhen?.(ev) || actionWillDo; } catch { /* idem */ }
     return { title, meaning, actionLabel: entry.actionLabel, actionWillDo, operationAffected: entry.affected || "unknown", audience: entry.audience || "owner", domainLabel: dl, known: true };
   }
-  const fb = FALLBACK_BY_ACTION[String(input.actionType || "")] || FALLBACK_DEFAULT;
+  const action = String(input.actionType || "");
+  const fb = Object.hasOwn(FALLBACK_BY_ACTION, action) ? FALLBACK_BY_ACTION[action] : FALLBACK_DEFAULT;
   return {
     title: domain ? `Ponto de atenção em ${dl}` : "Ponto de atenção no seu negócio",
     meaning: "Detectado automaticamente. Abra os detalhes para entender o que aconteceu.",
@@ -298,3 +304,17 @@ export function presentSignal(input: SignalInput): SignalPresentation {
 
 /** Só p/ teste/auditoria: as chaves do catálogo e todos os textos estáticos (varredura de jargão). */
 export const _catalog = { CATALOG, RUNTIME_BY_CATEGORY, FALLBACK_BY_ACTION, FALLBACK_DEFAULT };
+
+// This is used on generated text, not on user-authored messages or product IDs.
+// Match whole known tokens, and reserve the motor namespaces for diagnostics.
+const INTERNAL_SIGNAL_TOKEN = /`?\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b`?/gi;
+export function plainSignalText(text: string): string {
+  return text.replace(INTERNAL_SIGNAL_TOKEN, (match) => {
+    const code = match.replace(/`/g, "").toLowerCase();
+    const def = Object.hasOwn(CATALOG, code) ? CATALOG[code] : Object.hasOwn(RUNTIME_BY_CATEGORY, code) ? RUNTIME_BY_CATEGORY[code] : null;
+    if (def) return typeof def.title === "function" ? def.title({}) : def.title;
+    if (Object.hasOwn(DOMAIN_LABEL, code)) return DOMAIN_LABEL[code];
+    if (Object.hasOwn(FALLBACK_BY_ACTION, code)) return FALLBACK_BY_ACTION[code].actionLabel;
+    return /^(retail|executive|signal|runtime|business_signal|job|sqlite)_/.test(code) ? "ponto de atenção" : match;
+  });
+}

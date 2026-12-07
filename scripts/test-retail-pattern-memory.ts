@@ -79,7 +79,7 @@ async function main() {
   const sig = db.prepare(`SELECT * FROM business_signals WHERE organization_id=? AND domain='retail_ops' AND signal_type='caixa_divergente_recorrente'`).get(A) as any;
   check("Fatia 2: sinal retail_ops ABERTO p/ a divergência", sig && sig.status === "open", JSON.stringify(sig));
   const block = ExecutiveAdvisorService.retailPatternsBlock(A);
-  check("Fatia 2: padrão validado entra no panorama do Diretor", block.includes("PADRÕES APRENDIDOS") && block.includes("caixa_divergente_recorrente"), block.slice(0, 120));
+  check("Fatia 2: padrão validado entra no panorama do Diretor", block.includes("PADRÕES APRENDIDOS") && block.includes("O caixa diverge do sistema com frequência") && !block.includes("caixa_divergente_recorrente"), block.slice(0, 120));
   // Candidato (estoque negativo) NÃO gera sinal aberto nem entra no panorama.
   check("Fatia 2: candidato não vira sinal", !db.prepare(`SELECT id FROM business_signals WHERE organization_id=? AND signal_type='estoque_negativo_recorrente' AND status='open'`).get(A));
 

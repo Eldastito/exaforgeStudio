@@ -9,6 +9,7 @@
  *   - a autorização usa a MESMA porta (`DecisionActionService.canApprove`) da
  *     rota core — o Fala Tu NÃO pode virar bypass de permissão (§30/CA13).
  */
+import { executionCardTitle } from "../lib/executionLanguage.js";
 import { StoreSignalScopeService } from "./StoreSignalScopeService.js";
 import { DecisionActionService } from "./DecisionActionService.js";
 
@@ -31,7 +32,7 @@ export class FalaTuApprovalService {
   /** Card canônico de uma ação pendente (o que a UI do Fala Tu mostra, §24). */
   private static card(a: any, canApprove: boolean): any {
     return {
-      actionId: a.id, title: a.title, domain: a.domain, actionType: a.action_type,
+      actionId: a.id, title: executionCardTitle(a.title, a.command_type), domain: a.domain, actionType: a.action_type, commandType: a.command_type,
       expectedImpact: a.expected_impact ?? null, impactUnit: a.impact_unit ?? null,
       approvalPolicy: a.approval_policy, approvalRole: a.approval_role ?? null,
       why: whyApproval(a), status: a.status, correlationId: a.correlation_id ?? null,

@@ -1,7 +1,7 @@
 /**
  * TESTE — Fase 2 / F2.4 (ADR-203): "Executando" em 4 etapas (ExecutingBoardService + GET /api/ux/executing-board).
  * Prova: (1) org vazia → 4 lanes vazias, honesto; (2) ação aguardando aprovação que o usuário PODE aprovar → "Precisa de você";
- * ação falha → "Precisa de você" (falha é de 1ª classe); aprovada → "Em andamento"; (3) executada com confirmação pendente →
+ * ação falha → "Precisa de você" (falha é de 1ª classe); aprovada sem início → "Aguardando"; (3) executada com confirmação pendente →
  * "Aguardando" (nunca "Concluído"); concluída → "Concluído" com a garantia dita (DONE ≠ RESULTADO: sem prova = "resultado ainda
  * não confirmado"); (4) missão e tarefa são o MESMO cartão, nas lanes certas; missões só gestor + Mission Layer ligado;
  * (5) tarefa de outra pessoa só para gestor; (6) dinheiro role-gated (vendedor: restricted, nunca o valor); (7) cada lane
@@ -53,7 +53,7 @@ async function main() {
   check("decisão que o dono pode aprovar → 'Precisa de você'", titles("needsYou").includes("Aprovar reembolso do pedido 41"), JSON.stringify(titles("needsYou")));
   const failedItem = b.lanes.needsYou.items.find(i => i.title === "Cobrança enviada falhou");
   check("falha é de 1ª classe: vai pra 'Precisa de você' com estado 'Falhou'", failedItem?.state === "Falhou" && failedItem?.tone === "failed");
-  check("aprovada → 'Em andamento' (Aprovado — pronto)", b.lanes.running.items.some(i => i.title === "Enviar campanha de reativação" && /Aprovado/.test(i.state)));
+  check("aprovada, mas não iniciada → Aguardando", b.lanes.waiting.items.some(i => i.title === "Enviar campanha de reativação" && i.state === "Aprovado, aguardando início") && !titles("running").includes("Enviar campanha de reativação"));
   check("executada com confirmação pendente → 'Aguardando', NUNCA 'Concluído'", titles("waiting").includes("Cobrar boleto da Maria") && !titles("done").includes("Cobrar boleto da Maria"));
   const dn = b.lanes.done.items.find(i => i.title === "Reajustar preço da coleção");
   check("concluída sem prova de resultado: diz 'resultado ainda não confirmado' (DONE ≠ RESULTADO)", !!dn && /não confirmado|sem como confirmar/.test(dn.assurance?.label || ""), JSON.stringify(dn?.assurance));
@@ -79,7 +79,7 @@ async function main() {
   const tk = (title: string, status: string, who: string | null, due: string | null = null) => db.prepare(`INSERT INTO tasks (id, organization_id, title, assigned_to, status, due_at) VALUES (?,?,?,?,?,?)`).run(randomUUID(), A, title, who, status, due);
   tk("Ligar para o fornecedor", "fazendo", owner.userId); tk("Conferir estoque da Bangu", "a_fazer", vendedor.userId, "2020-01-01 10:00:00"); tk("Tarefa de outra pessoa", "a_fazer", randomUUID());
   b = E.build(A, owner);
-  check("tarefa 'fazendo' → Em andamento; 'a fazer' → Aguardando (Na fila) com 'Prazo vencido'", b.lanes.running.items.some(i => i.title === "Ligar para o fornecedor" && i.kind === "task") && b.lanes.waiting.items.some(i => i.title === "Conferir estoque da Bangu" && /vencido/i.test(i.detail || "")));
+  check("tarefa 'fazendo' → Em andamento; 'a fazer' → Aguardando, com prazo já vencido", b.lanes.running.items.some(i => i.title === "Ligar para o fornecedor" && i.kind === "task") && b.lanes.waiting.items.some(i => i.title === "Conferir estoque da Bangu" && /prazo já venceu/i.test(i.detail || "")));
   check("missão e tarefa usam o MESMO formato de cartão (mesmos campos)", JSON.stringify(Object.keys(b.lanes.running.items.find(i => i.kind === "task")!).sort()) === JSON.stringify(Object.keys(b.lanes.running.items.find(i => i.kind === "mission")!).sort()));
 
   // ── (5)(6) papel ──
@@ -90,6 +90,15 @@ async function main() {
   check("dono vê o impacto em R$", money?.restricted === false && money?.amount === 800, JSON.stringify(money));
   const svMoney = sv.lanes.needsYou.items.concat(sv.lanes.waiting.items).find(i => i.title === "Aprovar reembolso do pedido 41")?.impact;
   check("vendedor nunca recebe o valor (se vê o item, vem 'restricted')", !svMoney || (svMoney.restricted === true && svMoney.amount === null), JSON.stringify(svMoney));
+
+  // Reprodução do título histórico fotografado na tela, sem acessar dados reais.
+  const legacy = act(OTHER, "Runtime step propose (inst abcdef12)", "approved");
+  db.prepare("UPDATE decision_actions SET domain='runtime', action_type='runtime_step_propose', command_type='sales_recovery_propose_message' WHERE id=?").run(legacy);
+  const waiting = E.build(OTHER,userFor(OTHER,"owner")).lanes.waiting.items.find(i=>i.id===legacy);
+  check("registro antigo usa o assunto real do comando e não afirma que rodou", waiting?.title==="Preparar mensagem para retomar uma venda" && waiting.state==="Aprovado, aguardando início" && !JSON.stringify(waiting).includes("abcdef12"));
+  const { executionCardTitle } = await import("../src/lib/executionLanguage.js");
+  check("etapa desconhecida tem texto genérico, sem expor código ou inventar ação", executionCardTitle("Runtime step abc (inst deadbeef)","novo_tipo")==="Etapa automática do ZapFlow");
+  db.prepare("DELETE FROM decision_actions WHERE id=?").run(legacy);
 
   // ── (7) teto por lane ──
   for (let i = 0; i < 12; i++) tk(`Tarefa extra ${i}`, "a_fazer", owner.userId);

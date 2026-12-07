@@ -45,7 +45,7 @@ async function main() {
 
   // RN-CEO-03 / fato≠hipótese: a restrição é HIPÓTESE; o basis do desvio é o real.
   const con = ExecutiveConstraintService.assess(O);
-  check("RN-03 restrição rotulada hypothesis", (con.constraint?.rationale || "").startsWith("hypothesis"));
+  check("RN-03 restrição rotulada como hipótese", (con.constraint?.rationale || "").startsWith("Hipótese:") && (con.constraint?.rationale || "").includes("Ainda não sabemos"));
   check("RN-03 basis do desvio preservado (fact, não 'hypothesis')", con.constraint?.basis === "fact");
 
   // RN-CEO-06 / sugerir≠criar: o Mission Bridge NUNCA escreve missão.

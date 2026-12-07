@@ -109,7 +109,7 @@ export class ExecutiveConstraintService {
           threatensGoal: c.affectedGoal ?? null,
           // HIPÓTESE (§5): é o desvio de maior prioridade — resolvê-lo primeiro é a
           // aposta, não uma causa provada de que destrava os demais.
-          rationale: "É o primeiro ponto a investigar. Ainda não sabemos se tratá-lo resolverá os demais problemas.",
+          rationale: "Hipótese: é o primeiro ponto a investigar. Ainda não sabemos se tratá-lo resolverá os demais problemas.",
         };
       }
     } catch { /* sem priorização disponível → constraint null (honesto) */ }

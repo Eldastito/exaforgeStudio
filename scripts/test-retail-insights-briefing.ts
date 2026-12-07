@@ -69,9 +69,9 @@ async function main() {
   // Panorama do Diretor IA: bloco generalizado com TODOS os domínios.
   const block = ExecutiveAdvisorService.businessSignalsBlock(G);
   check("Diretor: cabeçalho 'PRIORIDADES DO NEGÓCIO'", block.includes("PRIORIDADES DO NEGÓCIO"), block.slice(0, 160));
-  check("Diretor: inclui [finance]", block.includes("[finance]"));
-  check("Diretor: inclui [production]", block.includes("[production]"));
-  check("Diretor: inclui [retail_ops]", block.includes("[retail_ops]"));
+  check("Diretor: inclui Finanças sem código interno", block.includes("[Finanças]") && !block.includes("[finance]"));
+  check("Diretor: inclui Produção sem código interno", block.includes("[Produção]") && !block.includes("[production]"));
+  check("Diretor: inclui Varejo sem código interno", block.includes("[Varejo]") && !block.includes("[retail_ops]"));
 
   // Isolamento: org sem sinais não polui briefing nem Diretor.
   const H = `org_H_${randomUUID().slice(0, 6)}`;

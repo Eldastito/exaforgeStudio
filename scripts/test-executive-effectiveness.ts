@@ -62,7 +62,7 @@ async function main() {
   // ===== Bloco entra no panorama do Diretor =====
   const block = ExecutiveAdvisorService.learnedEffectivenessBlock(A);
   check("bloco tem o cabeçalho 'O QUE COSTUMA FUNCIONAR'", block.includes("O QUE COSTUMA FUNCIONAR"), block.slice(0, 120));
-  check("bloco menciona os tipos aprendidos", block.includes("fornecedor_atraso_recorrente") && block.includes("caixa_divergente_recorrente"));
+  check("bloco descreve ações aprendidas sem identificadores internos", block.includes("[Compras]") && block.includes("Renegociar prazo ou buscar fornecedor alternativo") && block.includes("[Varejo]") && !/fornecedor_atraso_recorrente|caixa_divergente_recorrente/.test(block));
   const panorama = ExecutiveAdvisorService.buildPanorama(A);
   check("panorama do Diretor inclui o bloco", panorama.includes("O QUE COSTUMA FUNCIONAR"));
 

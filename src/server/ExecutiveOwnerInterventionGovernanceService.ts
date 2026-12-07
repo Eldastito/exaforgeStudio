@@ -1,4 +1,6 @@
 import db from "./db.js";
+import {freezeQuotaBaseline,readQuotaBaseline} from "./ExecutiveInterventionQuotaBaseline.js";
+import {executiveInterventionSituation,hasExecutionDeadline} from "./ExecutiveInterventionSituation.js";
 import {readDelivery} from "./ExecutiveInterventionDeliveryRead.js";
 import {buildMobilization} from "./ExecutiveInterventionMobilization.js";
 import {readInterventionReceipt} from "./ExecutiveInterventionReceiptRead.js";
@@ -65,17 +67,19 @@ export class ExecutiveOwnerInterventionGovernanceService{
    const scope=Scope.read(orgId,l.mission_id);
    const scopeAuthorized=approved&&!!l.responsible_id&&Scope.eligible(orgId,l.responsible_id,scope);
    const needsReview=!m||(approved&&(!consistent||!scopeAuthorized||l.responsible_status!=="active"))||(!approved&&m.status!=="draft");
-   const dueState=!approved||closed||daysRemaining===null?"not_applicable":daysRemaining<0?"overdue":daysRemaining===0?"due_today":daysRemaining<=2?"due_soon":"within_deadline";
+   const rawDueState=!approved||closed||daysRemaining===null?"not_applicable":daysRemaining<0?"overdue":daysRemaining===0?"due_today":daysRemaining<=2?"due_soon":"within_deadline";
    const state=needsReview?"review_required":closed?"closed_unverified":!approved?"awaiting_approval":m?.status==="ready"?"ready_for_human_planning":"approved_other_state";
-   return {missionId:l.mission_id,title:m?.title??"Missão indisponível",sourcePeriod:{start:l.period_start,end:l.period_end},linkedAt:l.created_at,
+   const facts={missionId:l.mission_id,title:m?.title??"Missão indisponível",sourcePeriod:{start:l.period_start,end:l.period_end},linkedAt:l.created_at,
     missionStatus:m?.status??"unavailable",humanStatus:m?.humanStatus??"Indisponível",approved,approvedAt:l.approved_at,
     responsible:approved?{id:l.responsible_id,name:l.responsible_name,active:l.responsible_status==="active"}:null,
-    deadline:due,daysRemaining,dueState,state,needsReview,closed,approvalConsistent:consistent,scope,scopeAuthorized,acknowledgedAt:l.responsible_id&&l.approved_at?readInterventionReceipt(orgId,l.mission_id,l.responsible_id,l.approved_at):null,
+    deadline:due,daysRemaining,state,needsReview,closed,approvalConsistent:consistent,scope,scopeAuthorized,acknowledgedAt:l.responsible_id&&l.approved_at?readInterventionReceipt(orgId,l.mission_id,l.responsible_id,l.approved_at):null,
     startedAt:l.responsible_id&&l.approved_at?readInterventionExecutionStart(orgId,l.mission_id,l.responsible_id,l.approved_at):null,
     progress:l.responsible_id&&l.approved_at?readInterventionProgress(orgId,l.mission_id,l.responsible_id,l.approved_at):null,delivery:l.responsible_id&&l.approved_at?readDelivery(orgId,l.mission_id,l.responsible_id,l.approved_at):null};
+   const operationalState=executiveInterventionSituation(facts);
+   return {...facts,operationalState,needsReview:operationalState==="review_required",dueState:hasExecutionDeadline(operationalState)?rawDueState:"not_applicable" as const};
   });
   const counts={listed:items.length,awaitingApproval:items.filter(i=>i.state==="awaiting_approval").length,
-   approved:items.filter(i=>i.approved).length,readyForPlanning:items.filter(i=>i.state==="ready_for_human_planning").length,
+   approved:items.filter(i=>i.approved).length,readyForPlanning:items.filter(i=>i.operationalState==="delegated").length,
    overdue:items.filter(i=>i.dueState==="overdue").length,dueToday:items.filter(i=>i.dueState==="due_today").length,
    dueSoon:items.filter(i=>i.dueState==="due_soon").length,needsReview:items.filter(i=>i.needsReview).length,
    closedUnverified:items.filter(i=>i.closed).length};
@@ -102,7 +106,7 @@ export class ExecutiveOwnerInterventionGovernanceService{
  static approve(orgId:string,actorId:string,missionId:string,input:unknown){
   authorize(orgId,actorId);
   if(!MissionService.isEnabled(orgId))throw new Error("MISSION_LAYER_DISABLED");
-  const v=input as {responsibleId?:unknown;deadline?:unknown;confirmApproval?:unknown}|null;
+  const v=input as {responsibleId?:unknown;deadline?:unknown;confirmApproval?:unknown;quotaTarget?:unknown}|null;
   if(v?.confirmApproval!==true||typeof v.responsibleId!=="string"||!v.responsibleId.trim()||!validInterventionDeadline(v.deadline))throw new Error("INVALID_APPROVAL");
   const responsibleId=v.responsibleId,deadline=v.deadline as string;
   ensure();
@@ -114,13 +118,18 @@ export class ExecutiveOwnerInterventionGovernanceService{
    if(!mission)throw new Error("MISSION_NOT_FOUND");
    const prev=approval(orgId,missionId);
    if(prev){
-    if(prev.responsible_id!==responsibleId||prev.deadline!==deadline)throw new Error("ALREADY_APPROVED");
+    if(prev.responsible_id!==responsibleId||prev.deadline!==deadline||(v.quotaTarget??null)!==(readQuotaBaseline(orgId,missionId,prev.approved_at)?.target??null))throw new Error("ALREADY_APPROVED");
     return {created:false,mission,approval:prev};
    }
    if(mission.status!=="draft"||mission.autonomyLevel!=="off")throw new Error("INVALID_MISSION_STATE");
    if(!activeResponsible(orgId,responsibleId))throw new Error("INVALID_RESPONSIBLE");
-   if(!Scope.eligible(orgId,responsibleId,Scope.read(orgId,missionId)))throw new Error("INVALID_RESPONSIBLE");
+   const scope=Scope.read(orgId,missionId);
+   if(!Scope.eligible(orgId,responsibleId,scope))throw new Error("INVALID_RESPONSIBLE");
    const now=new Date().toISOString();
+   if(v.quotaTarget!==undefined){
+    if(scope.kind!=="store"||!scope.storeId)throw Error("INVALID_QUOTA_BASELINE");
+    freezeQuotaBaseline(orgId,missionId,now,scope.storeId,v.quotaTarget);
+   }
    db.prepare("INSERT INTO executive_owner_intervention_approvals(organization_id,mission_id,approved_by,approved_at,responsible_id,deadline) VALUES(?,?,?,?,?,?)").run(orgId,missionId,actorId,now,responsibleId,deadline);
    MissionService.update(orgId,missionId,{owner:responsibleId,deadline},actorId);
    const updated=MissionService.setStatus(orgId,missionId,"ready",actorId);
@@ -135,13 +144,13 @@ export class ExecutiveOwnerInterventionGovernanceService{
   if(!mission)return null;
   const approved=approval(orgId,missionId);
   const consistent=!!approved&&mission.owner===approved.responsible_id&&mission.deadline===approved.deadline&&mission.autonomyLevel==="off";
-  return {mission,approval:approved??null,approvalConsistent:consistent,
+  return {mission,approval:approved??null,approvalConsistent:consistent,quotaBaseline:approved?readQuotaBaseline(orgId,missionId,approved.approved_at):null,
    responsibleActive:approved?activeResponsible(orgId,approved.responsible_id):null,
    scope:Scope.read(orgId,missionId),scopeAuthorized:approved?Scope.eligible(orgId,approved.responsible_id,Scope.read(orgId,missionId)):null,
    acknowledgedAt:approved?readInterventionReceipt(orgId,missionId,approved.responsible_id,approved.approved_at):null,
    startedAt:approved?readInterventionExecutionStart(orgId,missionId,approved.responsible_id,approved.approved_at):null,
    progress:approved?readInterventionProgress(orgId,missionId,approved.responsible_id,approved.approved_at,true):null,
-   delivery:approved?readDelivery(orgId,missionId,approved.responsible_id,approved.approved_at,true):null,
+   delivery:approved?readDelivery(orgId,missionId,approved.responsible_id,approved.approved_at,true,true):null,
    runtime:MissionRuntimeService.runtime(orgId,missionId),
    limitations:["A aprovação autoriza o planejamento humano, não comandos automáticos.","Estado da missão não comprova execução ou impacto.","Alterações posteriores de responsável, prazo ou autonomia exigem revisão da aprovação."]};
  }

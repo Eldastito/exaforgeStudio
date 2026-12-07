@@ -14,6 +14,7 @@ async function main(){
  const {ExecutiveOwnerReportService:R}=await import("../src/server/ExecutiveOwnerReportService.js");
  const {MissionService:M}=await import("../src/server/MissionService.js");
  const {ExecutiveOwnerInterventionAlertService:A}=await import("../src/server/ExecutiveOwnerInterventionAlertService.js");
+ const {ExecutiveNetworkDelegationService:ND}=await import("../src/server/ExecutiveNetworkDelegationService.js");
  const {ExecutiveInterventionScopeService:S}=await import("../src/server/ExecutiveInterventionScopeService.js");
  const {RetailStoreScopeService:Stores}=await import("../src/server/RetailStoreScopeService.js");
  const {ExecutiveAssignedInterventionService:Assigned}=await import("../src/server/ExecutiveAssignedInterventionService.js");
@@ -44,6 +45,10 @@ async function main(){
   for(const [sid,org,name] of [[shop,a,"Fixture A"],[anotherShop,a,"Fixture B"],[foreignShop,b,"Fixture foreign"]])db.prepare("INSERT INTO retail_stores(id,organization_id,name,active) VALUES(?,?,?,1)").run(sid,org,name);
   assert.equal(S.read(a,id).kind,"network");
   assert.equal(S.read(b,id).kind,"unknown");
+  assert.deepEqual(G.eligibleResponsibles(a,owner,id).items.map(x=>x.id),[owner]);
+  assert.throws(()=>ND.set(a,admin,admin,true,true),/OWNER_REQUIRED/);
+  assert.throws(()=>ND.set(a,owner,other,true,true),/INVALID_NETWORK_DELEGATION/);
+  assert.equal(ND.set(a,owner,admin,true,true).changed,true);
   assert.deepEqual(G.eligibleResponsibles(a,owner,id).items.map(x=>x.id).sort(),[owner,admin].sort());
   assert.throws(()=>G.eligibleResponsibles(a,admin,id),/OWNER_REQUIRED/);
   assert.throws(()=>G.eligibleResponsibles(b,other,id),/MISSION_NOT_FOUND/);
@@ -119,13 +124,14 @@ async function main(){
   assert.equal(assigned.deadline,deadline);
   assert.equal(assigned.scope.kind,"network");
   assert.equal(assigned.successCriterion,"Revisão documentada");
-  assert.deepEqual(Object.keys(assigned).sort(),["acknowledgedAt","assignedAt","closed","deadline","delivery","description","humanStatus","missionId","missionStatus","progress","scope","startedAt","successCriterion","title"].sort());
+  assert.deepEqual(Object.keys(assigned).sort(),["acknowledgedAt","assignedAt","closed","deadline","delivery","description","humanStatus","missionId","missionStatus","operationalState","progress","scope","startedAt","successCriterion","title"].sort());
   assert.deepEqual(Assigned.list(a,admin).items,[assigned]);
   assert.equal(assigned.acknowledgedAt,null);
   assert.equal(assigned.startedAt,null);
   assert.equal(assigned.progress,null);
   assert.equal(G.detail(a,owner,id)?.startedAt,null);
   assert.equal(G.detail(a,owner,id)?.acknowledgedAt,null);
+  assert.throws(()=>Receipt.acknowledge(a,admin,id,{confirmReceipt:true,assignedAt:"2000-01-01T00:00:00.000Z"}),/ASSIGNMENT_CHANGED/);
   const startRequest={confirmStart:true,assignedAt:assigned.assignedAt};
   assert.throws(()=>Execution.start(a,admin,id,startRequest),/RECEIPT_REQUIRED/);
   assert.throws(()=>Execution.start(a,admin,id,{...startRequest,confirmStart:"true"}),/INVALID_START_CONFIRMATION/);
@@ -240,11 +246,16 @@ async function main(){
   assert.equal(Assigned.detail(a,admin,id)?.progress?.sequence,0);
   assert.equal(G.detail(a,owner,id)?.progress?.blocked,false);
   assert.deepEqual(G.monitoring(a,owner).items[0].progress?.history,[]);
-  const progressRequest={confirmUpdate:true,assignedAt:assigned.assignedAt,startedAt:started.startedAt,expectedSequence:0,requestId:"progress-fixture-0001",kind:"impediment_reported"};
+  const progressRequest={confirmUpdate:true,assignedAt:assigned.assignedAt,startedAt:started.startedAt,expectedSequence:0,requestId:"progress-fixture-0001",kind:"impediment_reported",note:"Necessário apoio para acessar o registro de teste."};
   assert.throws(()=>Progress.record(a,owner,id,progressRequest),/INTERVENTION_NOT_FOUND/);
   assert.equal(Progress.record(a,admin,id,progressRequest).created,true);
   assert.equal(Progress.record(a,admin,id,progressRequest).created,false);
   assert.equal(Assigned.detail(a,admin,id)?.progress?.blocked,true);
+  assert.equal(Assigned.detail(a,admin,id)?.operationalState,"blocked");
+  assert.equal(G.detail(a,owner,id)?.progress?.history[0]?.note,progressRequest.note);
+  assert.throws(()=>Progress.record(a,admin,id,{...progressRequest,note:"Conteúdo alterado"}),/PROGRESS_REQUEST_CONFLICT/);
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0]?.kind,"support_needed");
   const deliveryRequest={confirm:true,assignedAt:assigned.assignedAt,startedAt:started.startedAt,expectedSequence:0,requestId:"delivery-fixture-0001",kind:"submitted",note:"Revisão documentada no registro de teste."};
   assert.throws(()=>Delivery.record(a,admin,id,deliveryRequest,false),/DELIVERY_UNAVAILABLE/);
   assert.throws(()=>Progress.record(a,admin,id,{...progressRequest,requestId:"progress-fixture-0002",expectedSequence:1,kind:"progress_reported"}),/INVALID_PROGRESS_TRANSITION/);
@@ -253,14 +264,49 @@ async function main(){
   assert.equal(Delivery.record(a,admin,id,deliveryRequest,false).created,true);
   assert.equal(Delivery.record(a,admin,id,deliveryRequest,false).created,false);
   assert.equal(Assigned.detail(a,admin,id)?.delivery?.state,"submitted");
+  assert.equal(Assigned.detail(a,admin,id)?.operationalState,"awaiting_validation");
+  assert.equal(G.monitoring(a,owner).items[0].dueState,"not_applicable");
+  A.reconcile(a,owner);
+  assert.equal(A.list(a,owner).items[0]?.kind,"validation_pending");
   assert.throws(()=>Delivery.record(a,admin,id,{...deliveryRequest,kind:"validated",expectedSequence:1},true),/OWNER_REQUIRED/);
   assert.equal(Delivery.record(a,owner,id,{...deliveryRequest,kind:"correction_requested",expectedSequence:1,requestId:"delivery-fixture-0002"},true).created,true);
   assert.equal(Delivery.record(a,admin,id,{...deliveryRequest,expectedSequence:2,requestId:"delivery-fixture-0003"},false).created,true);
   assert.equal(Delivery.record(a,owner,id,{...deliveryRequest,kind:"validated",expectedSequence:3,requestId:"delivery-fixture-0004"},true).created,true);
   assert.equal(Delivery.record(a,owner,id,{...deliveryRequest,kind:"impact_assessed",expectedSequence:4,requestId:"delivery-fixture-0005"},true).created,true);
   assert.equal(G.detail(a,owner,id)?.delivery?.state,"impact_assessed");
+  assert.equal(G.monitoring(a,owner).items[0].operationalState,"outcome_assessed");
+  assert.equal(G.monitoring(a,owner).items[0].dueState,"not_applicable");
   assert.equal(G.detail(a,owner,id)?.delivery?.history.length,5);
+  assert.equal(A.list(a,owner).items.some(x=>x.kind==="validation_pending"),false);
+  db.prepare("DELETE FROM executive_owner_intervention_alerts WHERE organization_id=? AND mission_id=? AND kind IN ('support_needed','validation_pending')").run(a,id);
   assert.equal(G.monitoring(b,other).items.length,0);
+  const express=(await import("express")).default;
+  const jwt=(await import("jsonwebtoken")).default;
+  const {requireAuth,requireOrganizationAccess}=await import("../src/server/middleware/auth.js");
+  const assignedRouter=(await import("../src/server/routes/assignedInterventions.js")).default;
+  const ownerRouter=(await import("../src/server/routes/executive.js")).default;
+  const app=express();app.use(express.json());
+  app.use("/api/my-interventions",requireAuth,requireOrganizationAccess,assignedRouter);
+  app.use("/api/executive",requireAuth,requireOrganizationAccess,ownerRouter);
+  const server=await new Promise<ReturnType<typeof app.listen>>((ok,fail)=>{
+   const instance=app.listen(0,"127.0.0.1",()=>ok(instance));instance.on("error",fail);
+  });
+  try{
+   const address=server.address();assert.ok(address&&typeof address!=="string");
+   const root="http://127.0.0.1:"+address.port;
+   const token=(organizationId:string,userId:string,role:string)=>({Authorization:"Bearer "+jwt.sign({organizationId,userId,role},process.env.JWT_SECRET!)});
+   const file="00000000-0000-4000-8000-000000000000";
+   assert.equal((await fetch(root+"/api/my-interventions/"+id)).status,401);
+   const own=await fetch(root+"/api/my-interventions/"+id,{headers:token(a,admin,"admin")});
+   assert.equal(own.status,200);
+   assert.equal(own.headers.get("cache-control"),"private, no-store");
+   assert.equal((await own.json()).operationalState,"outcome_assessed");
+   assert.equal((await fetch(root+"/api/my-interventions/"+id,{headers:token(b,other,"owner")})).status,404);
+   assert.equal((await fetch(root+"/api/executive/OWNER-INTERVENTIONS/"+id+"/governance",{headers:token(a,admin,"admin")})).status,403);
+   assert.equal((await fetch(root+"/api/executive/owner-interventions/"+id+"/evidence/"+file,{headers:token(a,owner,"owner")})).status,404);
+   const upload=await fetch(root+"/api/my-interventions/"+id+"/delivery-with-evidence",{method:"POST",headers:token(a,admin,"admin")});
+   assert.equal(upload.status,503);
+  }finally{await new Promise<void>(ok=>server.close(()=>ok()));}
   assert.throws(()=>Progress.record(a,admin,id,{...progressRequest,requestId:"progress-fixture-0004",expectedSequence:2,kind:"progress_reported"}),/INVALID_EXECUTION_STATE/);
   const mobilization=G.monitoring(a,owner).mobilization;
   assert.equal(mobilization.company.approved,1);
@@ -354,6 +400,9 @@ async function main(){
   assert.throws(()=>G.approve(a,owner,id,{...request,responsibleId:owner}),/ALREADY_APPROVED/);
   const count=db.prepare("SELECT count(*) AS n FROM executive_owner_intervention_approvals WHERE organization_id=? AND mission_id=?").get(a,id) as {n:number};
   assert.equal(count.n,1);
+  // Reset delivery events only in this synthetic fixture to exercise the
+  // separate deadline-alert lifecycle before any delivery is submitted.
+  db.prepare("DELETE FROM executive_intervention_delivery_events WHERE organization_id=? AND mission_id=?").run(a,id);
   // Durable links, rather than current findings, define monitoring membership.
   R.read=()=>{throw Error("Monitoring must not read the current report");};
   const monitor=G.monitoring(a,owner);

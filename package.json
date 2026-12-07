@@ -1214,6 +1214,7 @@
     "test:executive-commission-evidence": "tsx scripts/test-executive-commission-evidence.ts",
     "test:executive-stock-evidence": "tsx scripts/test-executive-stock-evidence.ts",
     "test:executive-customer-evidence": "tsx scripts/test-executive-customer-evidence.ts",
+    "test:executive-completion": "tsx scripts/test-executive-completion.ts",
     "test:executive-owner-governance": "tsx scripts/test-executive-owner-governance.ts",
     "test:executive-mobilization": "tsx scripts/test-executive-mobilization.ts",
     "test:executive-owner-interventions": "tsx scripts/test-executive-owner-interventions.ts",

@@ -1,4 +1,5 @@
 import db from "./db.js";
+import {networkDelegationGranted} from "./ExecutiveNetworkDelegationService.js";
 import {RetailStoreScopeService} from "./RetailStoreScopeService.js";
 export type InterventionScope={kind:"unknown"|"network"|"store";storeId:string|null;storeName:string|null;storeActive:boolean};
 export class ExecutiveInterventionScopeService{
@@ -20,7 +21,7 @@ export class ExecutiveInterventionScopeService{
    return user.role==="owner"||RetailStoreScopeService.isAssignedTo(orgId,userId,scope.storeId);
   }
   // Network-level delegation is limited to owner or a central administrator.
-  // Do not infer network authority from a missing store assignment for agents.
-  return user.role==="owner"||(user.role==="admin"&&!RetailStoreScopeService.hasAnyAssignment(orgId,userId));
+  // Missing store assignment does not by itself confer network authority.
+  return user.role==="owner"||(user.role==="admin"&&!RetailStoreScopeService.hasAnyAssignment(orgId,userId)&&networkDelegationGranted(orgId,userId));
  }
 }

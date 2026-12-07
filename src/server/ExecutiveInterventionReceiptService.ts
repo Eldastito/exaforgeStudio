@@ -13,11 +13,13 @@ function ensure(){
 /** Durable declaration of receipt, not a change in mission status or proof of execution. */
 export class ExecutiveInterventionReceiptService{
  static acknowledge(orgId:string,actorId:string,missionId:string,input:unknown){
-  if((input as {confirmReceipt?:unknown}|null)?.confirmReceipt!==true)throw Error("INVALID_CONFIRMATION");
+  const claim=input as {confirmReceipt?:unknown;assignedAt?:unknown}|null;
+  if(claim?.confirmReceipt!==true||(claim.assignedAt!==undefined&&typeof claim.assignedAt!=="string"))throw Error("INVALID_CONFIRMATION");
   return db.transaction(()=>{
    const item=Assigned.detail(orgId,actorId,missionId);
    if(!item)throw Error("INTERVENTION_NOT_FOUND");
    if(item.closed)throw Error("INTERVENTION_CLOSED");
+   if(claim.assignedAt!==undefined&&claim.assignedAt!==item.assignedAt)throw Error("ASSIGNMENT_CHANGED");
    ensure();
    const key=[orgId,missionId,actorId,item.assignedAt];
    const now=new Date().toISOString();

@@ -42,18 +42,19 @@ export function summarizeStoreWeek(closings: Closing[], quotas: Quota[], source:
     pairedAttainmentPercent: pairedQuota > 0 ? Math.round(pairedSales / pairedQuota * 10000) / 100 : null,
     coverage: "recorded_days_only" as const };
 }
+export function readRetailWeekForStore(orgId:string,storeId:string,p:{start:string;end:string},source:"folha"|"system",requireFinal=false){
+      const rows = db.prepare(`SELECT closing_date AS date, informed_total AS folha, system_total AS caixa, status, ${officialSaleSql(source)} AS counted FROM retail_daily_closings WHERE organization_id = ? AND store_id = ? AND closing_date BETWEEN ? AND ? ${requireFinal?"AND status IN ('approved','reconciled')":""}`).all(orgId, storeId, p.start, p.end) as Closing[];
+      const quotas = db.prepare("SELECT quota_date AS date, quota_amount AS amount FROM retail_store_quotas WHERE organization_id = ? AND store_id = ? AND quota_date BETWEEN ? AND ?").all(orgId, storeId, p.start, p.end) as Quota[];
+      return summarizeStoreWeek(rows, quotas, source);
+}
+
 export class ExecutiveRetailWeeklyService {
   static read(orgId: string, now = new Date()) {
     const periods = completedWeeks(now);
     const source = officialSaleSourceOf(orgId);
     const stores = db.prepare("SELECT id, name FROM retail_stores WHERE organization_id = ? AND active = 1 ORDER BY name").all(orgId) as {id:string;name:string}[];
-    const read = (storeId: string, p: {start:string;end:string}) => {
-      const rows = db.prepare(`SELECT closing_date AS date, informed_total AS folha, system_total AS caixa, status, ${officialSaleSql(source)} AS counted FROM retail_daily_closings WHERE organization_id = ? AND store_id = ? AND closing_date BETWEEN ? AND ?`).all(orgId, storeId, p.start, p.end) as Closing[];
-      const quotas = db.prepare("SELECT quota_date AS date, quota_amount AS amount FROM retail_store_quotas WHERE organization_id = ? AND store_id = ? AND quota_date BETWEEN ? AND ?").all(orgId, storeId, p.start, p.end) as Quota[];
-      return summarizeStoreWeek(rows, quotas, source);
-    };
     return { periods, timezone: "America/Sao_Paulo", source, purpose: "meta_e_comissao", stores: stores.map(s => ({
-      storeId: s.id, storeName: s.name, current: read(s.id, periods.current), previous: read(s.id, periods.previous),
+      storeId: s.id, storeName: s.name, current: readRetailWeekForStore(orgId,s.id,periods.current,source), previous: readRetailWeekForStore(orgId,s.id,periods.previous,source),
     })), limitations: ["Sem confirmação de cobertura dos dias de operação, totais são parciais e não geram percentual de crescimento.", "Cota atingida considera exclusivamente dias com venda e cota observadas.", "Venda para meta/comissão não equivale a faturamento contábil.", "Semanas civis não substituem os períodos configuráveis das corridas."] };
   }
 }

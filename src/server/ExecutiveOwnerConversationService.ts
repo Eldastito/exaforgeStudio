@@ -4,12 +4,13 @@ import {ExecutiveOwnerHistoryService} from "./ExecutiveOwnerHistoryService.js";
 import {composeOwnerPdf} from "./ExecutiveOwnerPdfService.js";
 
 type Report=ReturnType<typeof ExecutiveOwnerReportService.read>;
-type Intent="priorities"|"history"|"recurrence"|"sales"|"stock"|"commission"|"customers"|"quality"|"summary"|"sellers";
+type Intent="interventions"|"priorities"|"history"|"recurrence"|"sales"|"stock"|"commission"|"customers"|"quality"|"summary"|"sellers";
 const norm=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 /** Conservative intent selection: ambiguous scope or unsupported date is
  * explicitly refused, never silently substituted with a different period. */
 export function detectOwnerIntent(question:string):Intent|null{
  const q=norm(question);
+ if(/intervenc|aguardam? validac|precisam? de apoio|resultados? (observados?|avaliados?)|que aprendemos/.test(q))return "interventions";
  if(/recorr|reincid|aconteceu antes|se repet|problemas repetidos/.test(q))return "recurrence";
  if(/historico|memoria executiva|relatorios anteriores|relatorios arquivados/.test(q))return "history";
  if(/qualidade dos dados|limitac|dados falt|dados incomplet|confiabilidade/.test(q))return "quality";
@@ -32,6 +33,15 @@ const sectionIndex:Partial<Record<Intent,number>>={summary:0,sales:1,sellers:2,c
 export function answerOwnerReport(report:Report,intent:Intent):Answer{
  const p=report.retailWeekly.periods.current;
  const source={service:"ExecutiveOwnerReportService",period:p.start+" a "+p.end,generatedAt:report.generatedAt};
+ if(intent==="interventions"){
+  const o=report.interventionOutcomes,w=report.interventionWeek;
+  const lines=[
+   o?`Fotografia das últimas 500 aprovações: ${o.submitted} aguardam validação; ${o.blockedDeclared} com impedimento declarado; ${o.validated} validadas e ${o.impactAssessed} com avaliação registrada. ${o.truncated?"Há registros fora da amostra.":""}`:"Resumo de intervenções indisponível.",
+   ...(w?[`Eventos na última semana fechada (${w.period.start} a ${w.period.end}): ${w.validated} validações e ${w.assessed} avaliações registradas.`]:[]),
+   `Achados atuais com histórico de comparações declaradas: ${report.interventionLearning?.length??0}. Esse histórico não comprova eficácia.`
+  ];
+  return {intent,text:lines.join("\n"),sources:[{...source,period:"Fotografia atual; eventos na semana "+p.start+" a "+p.end}],limitations:[...limits,"Apoio e resultados são declarados; consulte o Monitoramento para decisões autorizadas."]};
+ }
  if(intent==="priorities"){
   const findings=report.diagnosis.findings;
   const text=findings.slice(0,15).map(f=>[
@@ -56,7 +66,7 @@ export class ExecutiveOwnerConversationService{
   const intent=detectOwnerIntent(question);
   const q=norm(question);
   const refuse=(text:string):Answer=>({intent,text,sources:[],limitations:limits});
-  if(!intent)return refuse("Esta consulta ainda não está coberta pelo relatório executivo. Pergunte sobre prioridades, vendas e cotas, estoque, equipe, comissões, CRM, qualidade dos dados ou histórico.");
+  if(!intent)return refuse("Esta consulta ainda não está coberta pelo relatório executivo. Pergunte sobre prioridades, vendas e cotas, estoque, equipe, comissões, CRM, intervenções, qualidade dos dados ou histórico.");
   // This first slice answers scoped reports, not arbitrary store/date filters.
   // Avoid substituting network data for a named store or requested daily window.
   if(/\b(hoje|ontem|anteontem|amanha|esta semana|nesta semana|este mes|mes passado|semana retrasada|ultimos? \d+|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})\b/.test(q))return refuse("Esta consulta usa a última semana completa ou um relatório histórico selecionado, não períodos livres. Consulte o relatório correspondente.");

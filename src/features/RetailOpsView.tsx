@@ -1,3 +1,4 @@
+import { domainLabel, plainSignalText, presentSignal } from "../server/SignalLanguage.js";
 import { FilialCodeAuditCard } from './retailops/FilialCodeAuditCard';
 import { MonthCheckCard } from './retailops/MonthCheckCard';
 import { STOPPED_AFTER_DAYS, candidateLabel, codeConfirmedMessage, confirmCodeQuestion, isStoppedCode, proposalLabel, sameNameQuestion } from './retailops/sellerCodeLabels';
@@ -398,11 +399,11 @@ function InsightsTab() {
                   <span className="text-[11px] text-zinc-500">· {p.dueHint}</span>
                   {p.basis && <span className={`text-[10px] rounded px-1.5 py-0.5 border ${p.basis === 'fact' ? 'border-emerald-500/30 text-emerald-300 bg-emerald-500/5' : 'border-amber-500/30 text-amber-300 bg-amber-500/5'}`} title={p.basis === 'fact' ? 'Base em fato observado (sem inferência)' : 'Estimativa — inferido a partir de padrão'}>{p.basis === 'fact' ? 'fato' : 'estimativa'}</span>}
                 </div>
-                <p className="mt-1 text-sm text-zinc-200">{p.presentation?.title || p.interpretation}</p>
+                <p className="mt-1 text-sm text-zinc-200">{p.presentation?.title || presentSignal({signalType:p.signalType,domain:p.domain}).title}</p>
                 {p.presentation?.meaning && <p className="mt-0.5 text-[12px] text-zinc-500">{p.presentation.meaning}</p>}
                 <div className="mt-1.5 flex items-center gap-2 text-[12px] flex-wrap">
                   <span className="text-zinc-500">Sugestão:</span>
-                  <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-indigo-200">{p.recommendedAction}</span>
+                  <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-indigo-200">{p.presentation?.actionLabel || "Conferir o alerta"}</span>
                   {p.signalId && (
                     <button onClick={() => setExpanded(p2 => ({ ...p2, [p.signalId]: !isOpen }))} className="text-[11px] text-zinc-500 hover:text-zinc-300 underline underline-offset-2" title="Ver como a IA chegou nesse número">
                       {isOpen ? 'esconder detalhe' : 'como cheguei aqui'}
@@ -439,7 +440,7 @@ function InsightsTab() {
         <div className="space-y-1.5">
           {patterns.map((p) => (
             <div key={p.id} className="rounded-lg border border-zinc-800 bg-zinc-900/40 px-3 py-2">
-              <div className="flex items-center gap-2 flex-wrap text-[11px] text-zinc-500"><span className="font-mono">{p.pattern_type}</span><span>· confiança {Math.round(Number(p.confidence) * 100)}% · visto {p.occurrences}x</span></div>
+              <div className="flex items-center gap-2 flex-wrap text-[11px] text-zinc-500"><span className="font-mono">{presentSignal({signalType:p.pattern_type,domain:"retail_ops"}).title}</span><span>· confiança {Math.round(Number(p.confidence) * 100)}% · visto {p.occurrences}x</span></div>
               {p.description && <p className="text-sm text-zinc-200">{p.description}</p>}
             </div>
           ))}
@@ -452,7 +453,7 @@ function InsightsTab() {
       ) : (
         <div className="space-y-1.5">
           {actions.map((a) => {
-            const st = ACTION_STATUS[a.status] || { label: a.status, cls: 'text-zinc-400 bg-zinc-500/10 border-zinc-500/30' };
+            const st = ACTION_STATUS[a.status] || { label: "Situação não confirmada", cls: 'text-zinc-400 bg-zinc-500/10 border-zinc-500/30' };
             return (
               <div key={a.id} className="flex items-center gap-2 flex-wrap rounded-lg border border-zinc-800 bg-zinc-900/40 px-3 py-2">
                 <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] ${st.cls}`}>{st.label}</span>
@@ -585,7 +586,7 @@ function PatternsTab() {
             return (
             <div key={p.id} className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs font-mono text-zinc-500">{p.pattern_type}</span>
+                <span className="text-xs font-mono text-zinc-500">{presentSignal({signalType:p.pattern_type,domain:"retail_ops"}).title}</span>
                 <Badge map={PATTERN_STATUS} s={p.status} />
                 <span className="text-[11px] text-zinc-500">confiança {Math.round(Number(p.confidence) * 100)}% · visto {p.occurrences}x{p.last_seen_date ? ` · ${p.last_seen_date}` : ''}</span>
                 {eff && eff.acted > 0 && <span className="text-[11px] text-indigo-300">eficácia das ações {Math.round(Number(eff.effectiveness) * 100)}% ({eff.acted}x)</span>}
@@ -638,7 +639,7 @@ function SolutionProposalModal({ pattern, onClose, onCreated }: { pattern: any; 
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={onClose}>
       <div className="bg-zinc-900 border border-zinc-800 rounded-xl shadow-xl w-full max-w-[460px] p-6 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <h3 className="text-lg font-semibold text-zinc-100 flex items-center gap-2 mb-1"><Lightbulb className="w-5 h-5 text-indigo-400" /> Sugerir solução</h3>
-        <p className="text-[11px] text-zinc-500 mb-3">Para o padrão: <span className="text-zinc-400">{pattern.description || pattern.pattern_type}</span>. A proposta passa por revisão e teste antes de virar conhecimento — não é aplicada automaticamente.</p>
+        <p className="text-[11px] text-zinc-500 mb-3">Para o padrão: <span className="text-zinc-400">{plainSignalText(pattern.description || "") || "Padrão para revisar"}</span>. A proposta passa por revisão e teste antes de virar conhecimento — não é aplicada automaticamente.</p>
         <label className="text-xs text-zinc-400 mb-1 block">Título *</label>
         <input value={title} onChange={e => setTitle(e.target.value)} className={`${field} mb-3`} placeholder="Ex.: Dupla conferência no fechamento" />
         <label className="text-xs text-zinc-400 mb-1 block">Proposta *</label>

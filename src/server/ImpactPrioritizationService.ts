@@ -1,7 +1,7 @@
 import db from "./db.js";
 import { ApprovalPolicyService } from "./ApprovalPolicyService.js";
 import { BusinessGoalService } from "./BusinessGoalService.js";
-import { presentSignal } from "./SignalLanguage.js";
+import { presentSignal, domainLabel } from "./SignalLanguage.js";
 import { StrategicPolicyService } from "./StrategicPolicyService.js";
 
 /**
@@ -369,6 +369,7 @@ export class ImpactPrioritizationService {
     const evidence = safeParse(s.evidence_json);
     // DI-1: nível de impacto L0–L4 + perfil de análise (roteador de profundidade).
     const cls = ImpactPrioritizationService.levelFor({ severity, impactAmount: s.impact_amount, impactUnit: s.impact_unit, override });
+    const presentation = presentSignal({ signalType: s.signal_type, domain: s.domain, evidence, actionType: action?.actionType || null, severity });
     return {
       signalId: s.id,
       domain: s.domain,
@@ -397,8 +398,8 @@ export class ImpactPrioritizationService {
       // F5 — qual meta este sinal ameaça (null se nenhuma atrasada no domínio).
       affectedGoal: goal ? { metric: goal.metric, label: goal.label, gapPct: round2(goal.gap * 100) } : null,
       // Saída obrigatória (PRD §9.3):
-      fact: s.signal_type,
-      interpretation: interpret(s),
+      fact: presentation.title,
+      interpretation: presentation.meaning,
       impact: s.impact_amount != null ? { amount: round2(s.impact_amount), unit: s.impact_unit || null } : null,
       basis: s.basis,
       confidence,
@@ -409,11 +410,10 @@ export class ImpactPrioritizationService {
       suggestedOwner: OWNER_HINT[s.domain] || "admin",
       dueHint: DUE_HINT[severity] || "sem prazo",
       approvalNeeded: approval,
-      howMeasured: "Resultado registrado como outcome (esperado × realizado) ao concluir a ação.",
+      howMeasured: "Ao concluir a ação, compare o resultado com o que você esperava.",
       reason: reason(s, severity, override),
-      // F1.7a — linguagem empresarial + ação específica (o `fact`/`interpretation` acima seguem p/ compat; a
-      // tela usa `presentation`). Só forma: signal_type/domain/dedupe no ledger não mudam.
-      presentation: presentSignal({ signalType: s.signal_type, domain: s.domain, evidence, actionType: action?.actionType || null, severity }),
+      // Identificadores ficam nos campos de integração, nunca nos textos.
+      presentation,
     };
   }
 }
@@ -431,16 +431,11 @@ function rank(a: any, b: any): number {
   return String(a.signalId).localeCompare(String(b.signalId));
 }
 
-function interpret(s: any): string {
-  const impact = s.impact_amount != null ? (s.impact_unit === "BRL" ? brl(s.impact_amount) : `${round2(s.impact_amount)} ${s.impact_unit || ""}`.trim()) : "impacto não quantificado";
-  return `Sinal '${s.signal_type}' no domínio ${s.domain}, ${s.basis === "fact" ? "comprovado" : "estimado"}, com impacto de ${impact}.`;
-}
-
 function reason(s: any, severity: string, override: boolean): string {
-  if (override) return `Evento crítico de ${s.domain}: prioridade máxima por segurança/compliance, acima do ranking financeiro.`;
+  if (override) return `Alerta crítico em ${domainLabel(s.domain)}. Precisa de atenção antes dos demais.`;
   const parts: string[] = [];
-  if (s.impact_amount != null) parts.push(`impacto ${s.impact_unit === "BRL" ? brl(s.impact_amount) : `${round2(s.impact_amount)} ${s.impact_unit || ""}`.trim()}`);
-  parts.push(`severidade ${severity}`);
+  if (s.impact_amount != null) parts.push(`impacto ${s.impact_unit === "BRL" ? brl(s.impact_amount) : `${round2(s.impact_amount)}`}`);
+  parts.push(severity === "critical" ? "alerta crítico" : severity === "risk" ? "risco detectado" : "ponto de atenção");
   parts.push(`confiança ${Math.round(clamp01(s.confidence) * 100)}%`);
   parts.push(s.basis === "fact" ? "fato" : "estimativa");
   return `Priorizado por ${parts.join(", ")}.`;

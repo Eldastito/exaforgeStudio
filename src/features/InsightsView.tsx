@@ -1,3 +1,4 @@
+import { domainLabel, plainSignalText, presentSignal } from "../server/SignalLanguage.js";
 import { formatBRL } from '@/src/lib/metric';
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Check, RefreshCw, Lightbulb } from 'lucide-react';
@@ -35,7 +36,7 @@ const DOMAIN_LABEL: Record<string, string> = {
   sales: 'Vendas', retail_ops: 'Varejo', tasks: 'Tarefas', people: 'Pessoas',
   agenda: 'Agenda', consumption: 'Consumo', security: 'Segurança', compliance: 'Compliance',
 };
-const domLabel = (d: string) => DOMAIN_LABEL[d] || d;
+const domLabel = (d: string) => domainLabel(d);
 const fmtImpact = (im: any) => im ? (im.unit === 'BRL' ? brl(im.amount) : `${im.amount} ${im.unit === 'units' ? 'un' : im.unit === 'items' ? 'itens' : (im.unit || '')}`.trim()) : null;
 const fmtVal = (v: any, unit: any) => unit === 'BRL' ? brl(v) : `${v} ${unit === 'units' ? 'un' : unit === 'items' ? 'itens' : (unit || '')}`.trim();
 
@@ -63,7 +64,7 @@ function PrioritiesPanel() {
     try {
       const res = await apiFetch('/api/insights/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
       if (res.ok) { const d = await res.json().catch(() => ({})); toast.success(`Negócio analisado: ${d.published || 0} sinal(is) aberto(s).`); load(); }
-      else { const d = await res.json().catch(() => ({})); toast.error(d.error || 'Falha ao analisar.'); }
+      else { const d = await res.json().catch(() => ({})); toast.error('Falha ao analisar.'); }
     } finally { setAnalyzing(false); }
   };
   // "Entendi o que aconteceu… Quer que eu execute?": o botão abre o briefing; só o "Sim" chama o act (que cria a ação governada, como sempre).
@@ -77,7 +78,7 @@ function PrioritiesPanel() {
       setActed(prev => ({ ...prev, [p.signalId]: st }));
       toast.success(st === 'approved' ? 'Ação criada e aprovada.' : 'Ação criada — aguardando aprovação.');
       loadActions();
-    } else toast.error(d.error || 'Falha ao criar a ação.');
+    } else toast.error('Falha ao criar a ação.');
   };
   const actionOp = async (a: any, op: 'approve' | 'cancel' | 'complete') => {
     let body: any = undefined;
@@ -88,7 +89,7 @@ function PrioritiesPanel() {
     }
     const res = await apiFetch(`/api/actions/${a.id}/${op}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     if (res.ok) { toast.success(op === 'approve' ? 'Ação aprovada.' : op === 'cancel' ? 'Ação cancelada.' : 'Ação concluída (medida).'); loadActions(); }
-    else { const d = await res.json().catch(() => ({})); toast.error(d.error || 'Falha na operação.'); }
+    else { const d = await res.json().catch(() => ({})); toast.error('Falha na operação.'); }
   };
 
   const priorities: any[] = data?.priorities || [];
@@ -160,12 +161,12 @@ function PrioritiesPanel() {
                   {p.impact && <span className="text-[11px] text-emerald-300">impacto {fmtImpact(p.impact)}</span>}
                   {p.dueHint && <span className="text-[11px] text-zinc-500">· {p.dueHint}</span>}
                 </div>
-                <p className="mt-1 text-sm text-zinc-200">{p.presentation?.title || p.interpretation}</p>
+                <p className="mt-1 text-sm text-zinc-200">{p.presentation?.title || presentSignal({signalType:p.signalType,domain:p.domain}).title}</p>
                 {p.presentation?.meaning && <p className="mt-0.5 text-[12px] text-zinc-500">{p.presentation.meaning}</p>}
                 {p.presentation?.audience === 'technical' && p.presentation?.operationAffected !== 'unknown' && <p className="mt-0.5 text-[11px] text-zinc-500">{p.presentation.operationAffected === 'yes' ? 'Sua operação foi afetada.' : 'Sua operação não foi afetada.'}</p>}
                 <div className="mt-1.5 flex items-center gap-2 text-[12px] flex-wrap">
                   <span className="text-zinc-500">Sugestão:</span>
-                  <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-indigo-200">{p.recommendedAction}</span>
+                  <span className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-0.5 text-indigo-200">{p.presentation?.actionLabel || "Conferir o alerta"}</span>
                   {p.signalId && (acted[p.signalId]
                     ? <span className="inline-flex items-center gap-1 text-emerald-300"><Check className="w-3.5 h-3.5" /> {acted[p.signalId] === 'approved' ? 'ação criada' : 'ação criada (aguarda aprovação)'}</span>
                     : <button onClick={() => setBriefing(p)} title={p.presentation?.actionWillDo || 'Abre os detalhes para você decidir o que fazer.'} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-white hover:bg-indigo-500">{p.presentation?.actionLabel || 'Ver detalhes e decidir'}</button>)}
@@ -181,7 +182,7 @@ function PrioritiesPanel() {
         ) : (
           <div className="space-y-1.5">
             {actions.map((a) => {
-              const st = ACTION_STATUS[a.status] || { label: a.status, cls: 'text-zinc-400 bg-zinc-500/10 border-zinc-500/30' };
+              const st = ACTION_STATUS[a.status] || { label: "Situação não confirmada", cls: 'text-zinc-400 bg-zinc-500/10 border-zinc-500/30' };
               return (
                 <div key={a.id} className="flex items-center gap-2 flex-wrap rounded-lg border border-zinc-800 bg-zinc-900/40 px-3 py-2">
                   <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] ${st.cls}`}>{st.label}</span>
@@ -229,7 +230,7 @@ function PatternsPanel() {
     const res = await apiFetch(`/api/insights/patterns/${p.id}/outcome`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ outcome }) });
     const d = await res.json().catch(() => ({}));
     if (res.ok && d.ok) { toast.success('Desfecho registrado — a plataforma aprende o que funciona.'); load(); }
-    else toast.error(d.error || 'Falha ao registrar o desfecho.');
+    else toast.error('Falha ao registrar o desfecho.');
   };
 
   // ADR-204 F3.2 (RN-F3-4): padrão só vira REGRA da empresa quando uma pessoa confirma; "validado" é só hipótese.
@@ -237,7 +238,7 @@ function PatternsPanel() {
     const res = await apiFetch(`/api/insights/patterns/${p.id}/decision`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ decision }) });
     const d = await res.json().catch(() => ({}));
     if (res.ok && d.ok) { toast.success(decision === 'confirmed' ? 'Regra da empresa confirmada.' : decision === 'rejected' ? 'Ok — não é regra; não vou mais alertar sobre isso.' : 'Decisão desfeita.'); load(); }
-    else toast.error(d.error || 'Falha ao registrar a decisão.');
+    else toast.error('Falha ao registrar a decisão.');
   };
 
   if (loading) return <div className="flex items-center gap-2 p-8 text-sm text-zinc-500"><Loader2 className="w-4 h-4 animate-spin" /> Carregando…</div>;
@@ -287,7 +288,7 @@ function PatternsPanel() {
                   <span className="text-[11px] text-zinc-500">confiança {Math.round(Number(p.confidence) * 100)}% · visto {p.occurrences}x</span>
                   {stats && Number(stats.acted) > 0 && <span className="text-[11px] text-sky-300">· eficácia {Math.round(Number(stats.effectiveness) * 100)}% ({stats.acted} ação{Number(stats.acted) > 1 ? 'ões' : ''})</span>}
                 </div>
-                <p className="mt-1 text-sm text-zinc-200">{p.description || `${p.pattern_type} (${ev.scopeName || ''})`}</p>
+                <p className="mt-1 text-sm text-zinc-200">{plainSignalText(p.description || "") || "Padrão para revisar"}</p>
                 {p.manager_decision ? (
                   <div className="mt-1.5 text-[12px]"><button onClick={() => decide(p, 'revoked')} className="rounded border border-zinc-600 px-2 py-0.5 text-zinc-400 hover:bg-zinc-800">Desfazer decisão</button></div>
                 ) : p.status === 'validated' || p.status === 'candidate' ? (

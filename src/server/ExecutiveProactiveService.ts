@@ -45,8 +45,8 @@ export class ExecutiveProactiveService {
 
     const PT: Record<string, string> = { commercial: "Comercial", operations: "Operações", finance: "Financeiro" };
     const parts: string[] = [];
-    if (worstPillar) parts.push(`Pilar em pior forma: ${PT[worstPillar.pillar] || worstPillar.pillar}`);
-    if (constraintFact) parts.push(`Prioridade nº1 (hipótese): ${constraintFact}${constraintAction ? ` → ${constraintAction}` : ""}`);
+    if (worstPillar) parts.push(`Área que precisa de atenção: ${PT[worstPillar.pillar] || "Gestão do negócio"}`);
+    if (constraintFact) parts.push(`Sugestão de prioridade: ${constraintFact}${constraintAction ? `. Próximo passo: ${constraintAction}` : ""}`);
     if (offTrackGoals > 0) parts.push(`${offTrackGoals} ${offTrackGoals > 1 ? "metas fora do ritmo" : "meta fora do ritmo"}`);
     const text = notable ? `Resumo da sua empresa: ${parts.join(" · ")}.` : "Tudo sob controle — nenhuma exceção estratégica esta semana.";
 

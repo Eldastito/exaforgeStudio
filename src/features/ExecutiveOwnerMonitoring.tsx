@@ -61,7 +61,7 @@ export function ExecutiveOwnerMonitoring({orgId,allowed}:{orgId:string;allowed:(
  filtered.sort((a,b)=>priority(a)-priority(b)||(a.daysRemaining??Infinity)-(b.daysRemaining??Infinity)||a.missionId.localeCompare(b.missionId));
  return <section className="rounded-xl border border-zinc-800 bg-zinc-900 p-4 space-y-3">
  <div className="flex justify-between gap-2 flex-wrap items-center"><h4 className="font-semibold">Monitoramento de Intervenções</h4><Button variant="outline" disabled={busy} onClick={refresh}>{busy?'Atualizando...':'Atualizar acompanhamento'}</Button></div>
- <ExecutiveNetworkDelegates key={orgId} orgId={orgId} allowed={allowed} onChange={()=>{setExpanded(null);void refresh();}}/>
+ <div key={orgId}><ExecutiveNetworkDelegates orgId={orgId} allowed={allowed} onChange={()=>{setExpanded(null);void refresh();}}/></div>
  <p className="text-xs text-zinc-400">Acompanhe missões vinculadas mesmo quando o diagnóstico original deixar de aparecer. Aprovação e prazo não comprovam execução ou resultado.</p>
  {error&&<p role="alert" className="text-sm text-red-300">{error}</p>}
  {!snapshot&&!error&&<p className="text-sm text-zinc-400">Consultando registros...</p>}

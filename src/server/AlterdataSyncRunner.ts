@@ -693,6 +693,9 @@ export class AlterdataSyncRunner {
     // resultado em GET /alterdata/last-sync).
     AlterdataConnectorService.setCursor(orgId, "_meta", "lastRun", "", String(Date.now()));
     try { AlterdataConnectorService.setCursor(orgId, "_meta", "lastSummary", "", JSON.stringify(summary)); } catch { /* noop */ }
+    // Rodada que terminou apaga o erro da anterior — senão o aviso velho ficava
+    // para sempre em /alterdata/last-sync.
+    try { AlterdataConnectorService.setCursor(orgId, "_meta", "lastError", "", ""); } catch { /* noop */ }
     // PERF-005: a sincronização reescreveu vendas/preços/saldos → invalida o
     // cache das telas analíticas pra elas recomputarem com o dado fresco.
     try { const { RetailAnalyticsCache } = await import("./RetailAnalyticsCache.js"); RetailAnalyticsCache.invalidate(orgId); } catch { /* noop */ }
@@ -978,6 +981,9 @@ export class AlterdataSyncRunner {
         const intervalMs = Math.max(1, Number(settings.syncIntervalMinutes || 15)) * 60_000;
         const last = Number(AlterdataConnectorService.getCursor(orgId, "_meta", "lastRun", "")) || 0;
         if (now - last < intervalMs) continue;
+        // Rodada em andamento (ou já na fila): não enfileira outra. Antes a cópia
+        // batia na trava, falhava 3x e virava erro gravado com a 1ª ainda rodando.
+        if (this.isRunning(orgId) || hasQueuedSync(orgId)) continue;
         // Marca antes de enfileirar (evita duplo-disparo) e enfileira.
         AlterdataConnectorService.setCursor(orgId, "_meta", "lastRun", "", String(now));
         JobQueueService.enqueue("alterdata_sync", { orgId }, { organizationId: orgId });
@@ -1243,6 +1249,15 @@ function lastMonthsWindows(n: number): Array<{ start: string; end: string }> {
   return out;
 }
 
+/** Já existe sync desta org esperando na fila? (evita empilhar cópias). */
+function hasQueuedSync(orgId: string): boolean {
+  try {
+    return !!db.prepare(
+      `SELECT 1 FROM background_jobs WHERE type = 'alterdata_sync' AND organization_id = ? AND status = 'pending' LIMIT 1`
+    ).get(orgId);
+  } catch { return false; }
+}
+
 function enabledOrgs(): string[] {
   try {
     return (db.prepare(`SELECT organization_id FROM alterdata_integration_settings WHERE enabled = 1`).all() as any[]).map((r) => r.organization_id);
@@ -1254,6 +1269,11 @@ function enabledOrgs(): string[] {
 // Falha do job fica REGISTRADA em _meta/lastError — sem isso a tela ficaria
 // em "em andamento…" para sempre sem saber que o job morreu.
 JobQueueService.registerHandler("alterdata_sync", async (p: any) => {
+  // Já há rodada desta org neste processo (ex.: a varredura da fila achou a
+  // tarefa "parada" após 10 min e a disparou de novo): sai sem erro — a rodada
+  // em curso é que vale. Lançar aqui gravava "já existe uma sincronização em
+  // andamento" como falha, com os dados chegando normalmente.
+  if (AlterdataSyncRunner.isRunning(p.orgId)) return { done: true, skipped: "already_running" };
   try {
     const summary = await AlterdataSyncRunner.runOrg(p.orgId, { manual: !!p.manual });
     return { done: true, ...summary };

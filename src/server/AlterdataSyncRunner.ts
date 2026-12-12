@@ -1041,13 +1041,19 @@ export class AlterdataSyncRunner {
     const now = Date.now();
     const last = Number(AlterdataConnectorService.getCursor(orgId, "_meta", "lastRecheck", "")) || 0;
     if (now - last < RECHECK_INTERVAL_MS) return;
-    // Só lojas com PDV VIVO (fechamento com system_total recente): prova que o
-    // módulo Sales responde pra essa filial — org sem PDV não gasta 1 chamada.
+    // Só em org com PDV VIVO (algum fechamento com system_total recente prova
+    // que o módulo Sales responde) — org sem PDV não gasta 1 chamada. Dentro
+    // dela, TODA loja ativa com código de filial (auditoria 12/2026, etapa 5):
+    // antes só entravam as lojas que JÁ tinham total do PDV, e a loja que
+    // nunca recebeu (cadastrada depois, ou dia lido na hora errada) ficava
+    // zerada até alguém apertar "Recuperar fechamentos" — justamente a que
+    // mais precisava. Loja sem movimento só devolve vazio (sem erro).
     const stores = db.prepare(
       `SELECT DISTINCT s.code FROM retail_stores s
-         JOIN retail_daily_closings c ON c.organization_id = s.organization_id AND c.store_id = s.id
         WHERE s.organization_id = ? AND s.active = 1 AND COALESCE(s.code, '') != ''
-          AND c.closing_date >= date('now', '-30 days') AND COALESCE(c.system_total, 0) > 0`
+          AND EXISTS (SELECT 1 FROM retail_daily_closings c
+                       WHERE c.organization_id = s.organization_id
+                         AND c.closing_date >= date('now', '-30 days') AND COALESCE(c.system_total, 0) > 0)`
     ).all(orgId) as Array<{ code: string }>;
     if (!stores.length) return; // nada a reconferir — e o throttle não é consumido à toa
     AlterdataConnectorService.setCursor(orgId, "_meta", "lastRecheck", "", String(now));

@@ -17,6 +17,7 @@ import { AlterdataSyncService } from "./AlterdataSyncService.js";
 import { AlterdataSupplyMapper } from "./AlterdataSupplyMapper.js";
 import { AlterdataStockMapper } from "./AlterdataStockMapper.js";
 import { AlterdataPriceMapper } from "./AlterdataPriceMapper.js";
+import { AlterdataPendingItemsService } from "./AlterdataPendingItemsService.js";
 import { JobQueueService } from "./JobQueueService.js";
 import { logAuthEvent } from "./auditLog.js";
 import { RetailReconciliationService } from "./RetailReconciliationService.js";
@@ -37,8 +38,9 @@ export interface SyncRunSummary {
   totalProdutos: number;
   totalVariantes: number;
   variantes: number;
-  saldos: { applied: number; skippedNoStore: number; skippedNoProduct: number; sampleNoProduct: string[] };
-  precos: { applied: number; skippedNoProduct: number; sampleNoProduct: string[] };
+  /** pendingApplied/stillPending: saldo/preço que chegou antes do produto e foi reaplicado (AlterdataPendingItemsService). */
+  saldos: { applied: number; skippedNoStore: number; skippedNoProduct: number; sampleNoProduct: string[]; pendingApplied?: number; stillPending?: number };
+  precos: { applied: number; skippedNoProduct: number; sampleNoProduct: string[]; pendingApplied?: number; stillPending?: number };
   /** Fechamentos do PDV conciliados via módulo Sales (Fase 2). */
   caixas: { applied: number; skippedNoStore: number; errors: number };
   /** Vendas do PDV importadas (venda a venda, com vendedor — Fase 4). */
@@ -203,7 +205,13 @@ export class AlterdataSyncRunner {
       });
     }
 
-    const saldos = { applied: 0, skippedNoStore: 0, skippedNoProduct: 0, sampleNoProduct: [] as string[] };
+    const saldos = { applied: 0, skippedNoStore: 0, skippedNoProduct: 0, sampleNoProduct: [] as string[], pendingApplied: 0, stillPending: 0 };
+    // Saldo que chegou antes do produto (cursor já passou): reaplica ANTES do
+    // delta, para um valor mais novo do delta sempre vencer.
+    if (!supplyDown) {
+      const p = AlterdataPendingItemsService.retry(orgId, environment, "saldo");
+      saldos.pendingApplied = p.applied;
+    }
     for (const filial of filiais) {
       if (supplyDown) {
         ledger.record({
@@ -219,6 +227,7 @@ export class AlterdataSyncRunner {
           buildPath: (c) => (filial ? `/api/v1/Saldo/versao/${filial}/${c}` : `/api/v1/Saldo/versao/${c}`),
           onItems: (items) => {
             const r = AlterdataStockMapper.upsertSaldos(orgId, items);
+            AlterdataPendingItemsService.remember(orgId, environment, "saldo", r.skippedNoProductItems);
             saldos.applied += r.applied; saldos.skippedNoStore += r.skippedNoStore; saldos.skippedNoProduct += r.skippedNoProduct;
             for (const p of r.sampleNoProduct) if (saldos.sampleNoProduct.length < 5 && !saldos.sampleNoProduct.includes(p)) saldos.sampleNoProduct.push(p);
             return r.applied;
@@ -248,9 +257,11 @@ export class AlterdataSyncRunner {
     //    ordem e fica no primeiro que devolver linhas de preço de verdade (com
     //    `produto`). Cursor isolado por formato (filial "tabela~i") para um
     //    formato errado não engolir o delta do formato certo.
-    const precos = { applied: 0, skippedNoProduct: 0, sampleNoProduct: [] as string[] };
+    const precos = { applied: 0, skippedNoProduct: 0, sampleNoProduct: [] as string[], pendingApplied: 0, stillPending: 0 };
     const table = str(settings.priceTable);
     if (table) {
+      // Preço que chegou antes do produto: reaplica ANTES do delta (mesma regra do saldo).
+      precos.pendingApplied = AlterdataPendingItemsService.retry(orgId, environment, "preco", table).applied;
       // RF-14: mapa de formatos suportados. Chave = string estável guardada
       // no profile (`price_path_format`) pra que a próxima execução vá
       // DIRETO no formato que já funcionou — sem repetir 2-3 tentativas.
@@ -284,6 +295,7 @@ export class AlterdataSyncRunner {
             buildPath: candidates[i].build,
             onItems: (items) => {
               const r = AlterdataPriceMapper.upsertPrecos(orgId, items, table);
+              AlterdataPendingItemsService.remember(orgId, environment, "preco", r.skippedNoProductItems, table);
               precos.applied += r.applied; precos.skippedNoProduct += r.skippedNoProduct;
               for (const p of r.sampleNoProduct) if (precos.sampleNoProduct.length < 5 && !precos.sampleNoProduct.includes(p)) precos.sampleNoProduct.push(p);
               return r.applied;
@@ -704,6 +716,8 @@ export class AlterdataSyncRunner {
     // acabar; o TOTAL crescendo é a prova de que o cursor está avançando.
     const totalProdutos = Number((db.prepare(`SELECT COUNT(*) c FROM products_services WHERE organization_id = ? AND external_ref IS NOT NULL AND external_ref <> ''`).get(orgId) as any)?.c || 0);
     const totalVariantes = Number((db.prepare(`SELECT COUNT(*) c FROM product_variants WHERE organization_id = ?`).get(orgId) as any)?.c || 0);
+    saldos.stillPending = AlterdataPendingItemsService.count(orgId, environment, "saldo");
+    precos.stillPending = AlterdataPendingItemsService.count(orgId, environment, "preco");
     const summary: SyncRunSummary = {
       referencias: ref.imported, totalProdutos, totalVariantes, variantes: bar.imported, saldos, precos, caixas, vendas, erpComissao, clientes, filiais,
       ranAt: new Date().toISOString(),

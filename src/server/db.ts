@@ -12771,6 +12771,25 @@ const initDb = () => {
   // Ajuda (ADR-179 F5): marca que o vídeo do seed JÁ foi aplicado ao artigo. O seed só preenche
   // a mídia uma vez; se o curador remover depois, o restart não devolve o vídeo.
   try { db.exec(`ALTER TABLE help_articles ADD COLUMN media_seeded INTEGER DEFAULT 0`); } catch (e) { /* noop */ }
+
+  // Alterdata (auditoria 12/2026): saldo/preço que chegaram ANTES do produto no catálogo. O cursor de
+  // versão já passou por eles, então ficam guardados aqui e são reaplicados quando o produto aparece.
+  // Uma linha por (org, ambiente, tipo, chave): item mais novo substitui o antigo.
+  try { db.exec(`
+    CREATE TABLE IF NOT EXISTS alterdata_pending_items (
+      id TEXT PRIMARY KEY,
+      organization_id TEXT NOT NULL,
+      environment TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      item_key TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      context TEXT,
+      first_seen_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(organization_id, environment, kind, item_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_alterdata_pending_items_org ON alterdata_pending_items (organization_id, environment, kind, updated_at);
+  `); } catch(e){ console.error('[DB] Falha ao criar alterdata_pending_items', e); }
 };
 
 initDb();

@@ -15,12 +15,16 @@ import { RetailInventoryService } from "./RetailInventoryService.js";
 import { RetailOnlineReserveService } from "./RetailOnlineReserveService.js";
 import { AlterdataSupplyMapper } from "./AlterdataSupplyMapper.js";
 
-export interface SaldoMapResult { applied: number; skippedNoStore: number; skippedNoProduct: number; sampleNoProduct: string[]; }
+export interface SaldoMapResult {
+  applied: number; skippedNoStore: number; skippedNoProduct: number; sampleNoProduct: string[];
+  /** Itens crus pulados por produto fora do catálogo — o Runner guarda para reaplicar (AlterdataPendingItemsService). */
+  skippedNoProductItems: any[];
+}
 
 export class AlterdataStockMapper {
   /** Upsert de saldos por loja. `filialToStore` opcional sobrescreve o match por código. */
   static upsertSaldos(orgId: string, items: any[], opts: { filialToStore?: Record<string, string> } = {}): SaldoMapResult {
-    const res: SaldoMapResult = { applied: 0, skippedNoStore: 0, skippedNoProduct: 0, sampleNoProduct: [] };
+    const res: SaldoMapResult = { applied: 0, skippedNoStore: 0, skippedNoProduct: 0, sampleNoProduct: [], skippedNoProductItems: [] };
     const storeCache = new Map<string, string | null>();
 
     for (const s of Array.isArray(items) ? items : []) {
@@ -34,6 +38,7 @@ export class AlterdataStockMapper {
       const target = this.resolveProduct(orgId, produto);
       if (!target) {
         res.skippedNoProduct++;
+        res.skippedNoProductItems.push(s);
         // Amostra dos códigos sem match — diagnóstico na tela (quais produtos o
         // ERP conhece que o catálogo importado não tem).
         if (res.sampleNoProduct.length < 5 && !res.sampleNoProduct.includes(produto)) res.sampleNoProduct.push(produto);

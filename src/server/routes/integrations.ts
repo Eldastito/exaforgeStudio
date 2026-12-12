@@ -520,15 +520,21 @@ router.put("/alterdata/settings", (req: AuthRequest, res): any => {
 });
 
 // Dispara o sync (backfill + delta) da org sob demanda (ADR-105, Fase 1c).
-// owner/admin. Retorna o resumo (referências/variantes/saldos).
+// owner/admin. Roda EM SEGUNDO PLANO (auditoria 12/2026, etapa 3): a rodada leva
+// minutos e, respondida aqui, estourava o tempo do navegador/proxy — a tela
+// mostrava "erro de conexão" com o servidor ainda trabalhando. Mesmo caminho do
+// resync, sem limpar cursores; a tela acompanha por GET /alterdata/last-sync,
+// que devolve o resumo e a mensagem honesta (RF-12) quando a rodada termina.
+// Rodada já em andamento → não enfileira outra; a tela só passa a acompanhá-la.
 router.post("/alterdata/sync", async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
-    const summary = await AlterdataSyncRunner.runOrg(req.organizationId, { manual: true, initiatedBy: (req as any).userId || "manual" });
-    logAuthEvent(req.organizationId, (req as any).userId || null, null, 'ALTERDATA_SYNC_MANUAL', { referencias: summary.referencias, variantes: summary.variantes, runStatus: summary.runStatus, correlationId: summary.correlationId });
-    // RF-12: mensagem honesta — ok | partial | failed baseado no ledger.
-    const outcome = formatSyncOutcome(summary, (summary.runStatus as LedgerRunStatus | undefined) ?? null);
-    res.json({ ok: true, summary, outcome });
+    const alreadyRunning = AlterdataSyncRunner.isRunning(req.organizationId);
+    if (!alreadyRunning) {
+      JobQueueService.enqueue("alterdata_sync", { orgId: req.organizationId, manual: true }, { organizationId: req.organizationId });
+    }
+    logAuthEvent(req.organizationId, (req as any).userId || null, null, 'ALTERDATA_SYNC_MANUAL', { queued: !alreadyRunning, alreadyRunning });
+    res.json({ ok: true, queued: true, alreadyRunning });
   } catch (e: any) {
     res.status(502).json({ ok: false, error: e?.message || "Falha ao sincronizar com a Alterdata." });
   }
@@ -589,7 +595,10 @@ router.get("/alterdata/last-sync", (req: AuthRequest, res): any => {
   const backfill = parse(AlterdataConnectorService.getCursor(req.organizationId, "_meta", "lastBackfillClosings", ""));
   // Resultado da última "Linha do tempo da filial" (diagnóstico de migração de código).
   const timeline = parse(AlterdataConnectorService.getCursor(req.organizationId, "_meta", "lastFilialTimeline", ""));
-  res.json({ ok: true, summary, lastError, backfill, timeline, running: AlterdataSyncRunner.isRunning(req.organizationId) });
+  // Mensagem honesta (RF-12) da última rodada — o "Sincronizar agora" roda em
+  // segundo plano e a tela a mostra quando a rodada termina.
+  const outcome = summary ? formatSyncOutcome(summary, (summary.runStatus as LedgerRunStatus | undefined) ?? null) : null;
+  res.json({ ok: true, summary, outcome, lastError, backfill, timeline, running: AlterdataSyncRunner.isRunning(req.organizationId) });
 });
 
 // DIAGNÓSTICO: RAIO-X DO DIA (caso Toulon "faltam R$ 3.108,10 de cartão") —

@@ -779,21 +779,37 @@ function AlterdataConnectorPanel() {
   // disparo fica no localStorage; ao montar, a tela consulta /last-sync e
   // retoma o polling se o job ainda não terminou (ou mostra o erro se morreu).
   const RESYNC_LS_KEY = 'alterdata_resync_started_at';
+  // Resultado de uma rodada em segundo plano: a mensagem honesta do ledger
+  // (RF-12) quando o servidor a manda; senão, o resumo numérico de sempre.
+  const showSyncResult = (j: any) => {
+    if (j?.outcome) {
+      const { severity, title, detail } = j.outcome;
+      const line = `${title}: ${detail}`;
+      if (severity === 'ok') toast.success(line);
+      else if (severity === 'partial') toast.info(line);
+      else toast.error(line);
+      setLastSync({ at: j.summary?.ranAt || new Date().toISOString(), ok: severity === 'ok', text: line });
+    } else {
+      applySummary(j?.summary || {});
+    }
+    loadReadiness(environment); // atualiza gate após sync
+  };
   const pollResync = (startedAt: number) => {
     const tick = async () => {
-      if (Date.now() - startedAt > 60 * 60_000) { localStorage.removeItem(RESYNC_LS_KEY); setResyncing(false); return; } // desiste após 1h
+      if (Date.now() - startedAt > 60 * 60_000) { localStorage.removeItem(RESYNC_LS_KEY); setResyncing(false); setSyncing(false); return; } // desiste após 1h
       try {
         const r2 = await apiFetch('/api/integrations/alterdata/last-sync');
         const j = await r2.json().catch(() => ({}));
         const ranAt = j?.summary?.ranAt ? new Date(j.summary.ranAt).getTime() : 0;
         const errAt = j?.lastError?.at ? new Date(j.lastError.at).getTime() : 0;
-        if (ranAt >= startedAt) { localStorage.removeItem(RESYNC_LS_KEY); applySummary(j.summary); setResyncing(false); return; }
+        if (ranAt >= startedAt) { localStorage.removeItem(RESYNC_LS_KEY); showSyncResult(j); setResyncing(false); setSyncing(false); return; }
         if (errAt >= startedAt && !j?.running) {
           localStorage.removeItem(RESYNC_LS_KEY);
           const msg = j.lastError?.message || 'A ressincronização falhou.';
           toast.error(msg);
           setLastSync({ at: new Date().toISOString(), ok: false, text: msg });
           setResyncing(false);
+          setSyncing(false);
           return;
         }
       } catch { /* segue tentando */ }
@@ -846,8 +862,13 @@ function AlterdataConnectorPanel() {
         // Resync roda em segundo plano (com o catálogo real ele leva vários
         // minutos). O instante do disparo vai pro localStorage — se o usuário
         // trocar de tela e voltar, o acompanhamento retoma sozinho.
-        toast.success('Ressincronização iniciada em segundo plano — o resultado aparece aqui quando terminar.');
-        setLastSync({ at: new Date().toISOString(), ok: true, text: 'Ressincronização em andamento… (pode levar vários minutos; pode sair desta tela)' });
+        // "Sincronizar agora" também roda em segundo plano (antes esperava a
+        // rodada inteira e estourava o tempo do navegador: "erro de conexão").
+        const label = full ? 'Ressincronização' : 'Sincronização';
+        toast.success(d.alreadyRunning
+          ? 'Já havia uma sincronização em andamento — o resultado aparece aqui quando ela terminar.'
+          : `${label} iniciada em segundo plano — o resultado aparece aqui quando terminar.`);
+        setLastSync({ at: new Date().toISOString(), ok: true, text: `${label} em andamento… (pode levar vários minutos; pode sair desta tela)` });
         const startedAt = Date.now();
         try { localStorage.setItem(RESYNC_LS_KEY, String(startedAt)); } catch { /* noop */ }
         pollResync(startedAt);

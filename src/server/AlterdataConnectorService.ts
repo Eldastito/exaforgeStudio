@@ -323,11 +323,14 @@ export class AlterdataConnectorService {
     }).toString();
 
     const http: TokenHttp = _tokenHttp || ((url, init) => fetch(url, init) as any);
-    const res = await http(tokenUrl, {
+    // Guardian que não responde não é credencial errada: não registra falha de
+    // autenticação, só desiste no limite de tempo (ver withAlterdataTimeout).
+    const res = await withAlterdataTimeout("Alterdata Guardian (token)", (signal) => http(tokenUrl, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body,
-    });
+      signal,
+    }));
     if (!res.ok) {
       // O corpo da resposta do Guardian pode carregar detalhe sensível e a
       // exceção pode ir parar em log fora do Radar: não embutir o corpo cru.
@@ -411,3 +414,46 @@ export const GUARDIAN_DEFAULT_SCOPE = [
 export type TokenHttp = (url: string, init: any) => Promise<{ ok: boolean; status: number; json: () => Promise<any>; text: () => Promise<string> }>;
 let _tokenHttp: TokenHttp | null = null;
 export function __setAlterdataTokenHttpForTests(fn: TokenHttp | null): void { _tokenHttp = fn; }
+
+/**
+ * LIMITE DE TEMPO por chamada à ModaUp/Guardian (auditoria da integração,
+ * 12/2026). Sem ele, uma chamada sem resposta ficava presa até o limite interno
+ * do Node (~5 min) e era repetida 4 vezes — uma rodada do sync passava de 10 min,
+ * a fila a dava por morta e disparava cópias que falhavam com "já existe uma
+ * sincronização em andamento". O `signal` aborta o fetch real (inclusive a
+ * leitura do corpo); o `race` garante o limite mesmo com cliente HTTP que
+ * ignore o sinal (os fakes de teste). Padrão 30s; `ALTERDATA_HTTP_TIMEOUT_MS`
+ * ajusta (teste usa milissegundos).
+ */
+export class AlterdataTimeoutError extends Error {
+  constructor(what: string, ms: number) {
+    super(`${what}: sem resposta em ${ms >= 1000 ? `${Math.round(ms / 1000)}s` : `${ms}ms`}.`);
+    this.name = "AlterdataTimeoutError";
+  }
+}
+
+export function alterdataHttpTimeoutMs(): number {
+  const n = Number(process.env.ALTERDATA_HTTP_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : 30_000;
+}
+
+/** Tempo esgotado (nosso ou o AbortSignal.timeout do fetch real)? */
+export function isAlterdataTimeout(e: any): boolean {
+  return e instanceof AlterdataTimeoutError || e?.name === "TimeoutError";
+}
+
+export async function withAlterdataTimeout<T>(what: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const ms = alterdataHttpTimeoutMs();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new AlterdataTimeoutError(what, ms)), ms);
+  });
+  try {
+    return await Promise.race([fn(AbortSignal.timeout(ms)), timeout]);
+  } catch (e: any) {
+    if (e?.name === "TimeoutError" && !(e instanceof AlterdataTimeoutError)) throw new AlterdataTimeoutError(what, ms);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}

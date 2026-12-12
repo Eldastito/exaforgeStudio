@@ -10,7 +10,7 @@
  * passado em `onItems` (Fase 1b/1c). Cliente HTTP injetável (teste offline, sem
  * tocar a rede). Nada roda enquanto a integração está desligada.
  */
-import { AlterdataConnectorService } from "./AlterdataConnectorService.js";
+import { AlterdataConnectorService, withAlterdataTimeout, isAlterdataTimeout } from "./AlterdataConnectorService.js";
 import { logAuthEvent } from "./auditLog.js";
 
 // Resposta HTTP mínima que o motor consome (compatível com fetch Response).
@@ -70,7 +70,12 @@ export class AlterdataSyncService {
       const t = await res.text().catch(() => "");
       throw new Error(`Alterdata ${moduleKey} ${pathSuffix}: HTTP ${res.status} ${String(t).slice(0, 200)}`);
     }
-    const body = await res.json().catch(() => null);
+    // Corpo que não chegou a tempo (o sinal do fetch abortou a leitura) é ERRO,
+    // não "0 itens": engolido aqui, virava lote vazio em silêncio.
+    const body = await res.json().catch((e: any) => {
+      if (isAlterdataTimeout(e)) throw new Error(`Alterdata ${moduleKey} ${pathSuffix}: resposta incompleta (sem resposta no limite de tempo).`);
+      return null;
+    });
     const items = extractItems(body);
     // Total de páginas: header OU corpo — a ModaUp devolve a paginação no CORPO
     // (`pagination.totalPages`) e IGNORA o itensPorPagina do header (a homologação
@@ -98,10 +103,11 @@ export class AlterdataSyncService {
     const hdr = (b: string): Record<string, string> => ({ Accept: "application/json", pagina: "1", itensPorPagina: "1", Authorization: `Bearer ${b}` });
     try {
       let token = await AlterdataConnectorService.getOrRefreshToken(orgId);
-      let res = await http(url, { method: "GET", headers: hdr(token) });
+      const get = (b: string) => withAlterdataTimeout(`Alterdata ${moduleKey} ${pathSuffix}`, (signal) => http(url, { method: "GET", headers: hdr(b), signal }));
+      let res = await get(token);
       if (res.status === 401) {
         token = (await AlterdataConnectorService.acquireToken(orgId)).accessToken;
-        res = await http(url, { method: "GET", headers: hdr(token) });
+        res = await get(token);
       }
       const body = await res.text().catch(() => "");
       return { module: moduleKey, path: pathSuffix, url, status: res.status, ok: !!res.ok, snippet: String(body).slice(0, 6000) };
@@ -110,16 +116,22 @@ export class AlterdataSyncService {
     }
   }
 
-  /** Fetch com retry/backoff em 5xx, 429 e falha de rede. */
+  /**
+   * Fetch com retry/backoff em 5xx, 429 e falha de rede. Tempo esgotado NÃO é
+   * repetido: servidor que não respondeu em 30s raramente responde na 2ª, e
+   * repetir multiplicava a espera por 4 (o item falha; a rodada segue).
+   */
   static async fetchWithRetry(url: string, init: any): Promise<SyncResponse> {
     const http: SyncHttp = _http || ((u, i) => fetch(u, i) as any);
+    const what = `Alterdata ${url.replace(/^https?:\/\/[^/]+/, "")}`;
     let lastErr: any = null;
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
       try {
-        const res = await http(url, init);
+        const res = await withAlterdataTimeout(what, (signal) => http(url, { ...init, signal }));
         if ((res.status >= 500 || res.status === 429) && attempt < MAX_RETRIES) { lastErr = new Error(`HTTP ${res.status}`); await this.backoff(attempt); continue; }
         return res;
       } catch (e) {
+        if (isAlterdataTimeout(e)) throw e;
         lastErr = e;
         if (attempt < MAX_RETRIES) { await this.backoff(attempt); continue; }
       }

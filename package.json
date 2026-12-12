@@ -571,6 +571,7 @@
     "test:retail-whatsapp-closing": "tsx scripts/test-retail-whatsapp-closing.ts",
     "test:retail-responsibles": "tsx scripts/test-retail-responsibles.ts",
     "test:alterdata-sync": "tsx scripts/test-alterdata-sync.ts",
+    "test:alterdata-http-timeout": "tsx scripts/test-alterdata-http-timeout.ts",
     "test:alterdata-supply-mapper": "tsx scripts/test-alterdata-supply-mapper.ts",
     "test:alterdata-sync-runner": "tsx scripts/test-alterdata-sync-runner.ts",
     "test:alterdata-backfill-closings": "tsx scripts/test-alterdata-backfill-closings.ts",

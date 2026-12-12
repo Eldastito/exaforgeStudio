@@ -146,6 +146,11 @@ Vigiar por **48h** com check-ins a cada 4h:
 - Cada run deve terminar `success` ou `partial_failure` (opcional caiu — ok)
 - Zero runs `failed` — se houver, ver §7 (rollback).
 
+**Limite de tempo por chamada (12/2026):** toda chamada à ModaUp/Guardian
+desiste em 30s (`ALTERDATA_HTTP_TIMEOUT_MS` ajusta) e não é repetida — o item
+falha e aparece no ledger com "sem resposta em 30s". Muitos itens com essa
+mensagem = a Alterdata está lenta/fora, não credencial errada.
+
 ---
 
 ## 6. Validar receita no Diretor IA / DRE

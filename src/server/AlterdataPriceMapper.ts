@@ -16,11 +16,15 @@
 import db from "./db.js";
 import { AlterdataSupplyMapper } from "./AlterdataSupplyMapper.js";
 
-export interface PriceMapResult { applied: number; skippedNoProduct: number; sampleNoProduct: string[]; }
+export interface PriceMapResult {
+  applied: number; skippedNoProduct: number; sampleNoProduct: string[];
+  /** Itens crus pulados por produto fora do catálogo — o Runner guarda para reaplicar (AlterdataPendingItemsService). */
+  skippedNoProductItems: any[];
+}
 
 export class AlterdataPriceMapper {
   static upsertPrecos(orgId: string, items: any[], table?: string): PriceMapResult {
-    const res: PriceMapResult = { applied: 0, skippedNoProduct: 0, sampleNoProduct: [] };
+    const res: PriceMapResult = { applied: 0, skippedNoProduct: 0, sampleNoProduct: [], skippedNoProductItems: [] };
     const wantTable = str(table) || null;
     for (const item of Array.isArray(items) ? items : []) {
       // TabelaPreco traz o preço aninhado em `preco`; formas antigas traziam na
@@ -39,6 +43,7 @@ export class AlterdataPriceMapper {
       const target = this.resolveProduct(orgId, produto);
       if (!target) {
         res.skippedNoProduct++;
+        res.skippedNoProductItems.push(item);
         if (res.sampleNoProduct.length < 5 && !res.sampleNoProduct.includes(produto)) res.sampleNoProduct.push(produto);
         continue;
       }

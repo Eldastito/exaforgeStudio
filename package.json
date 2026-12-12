@@ -575,6 +575,7 @@
     "test:alterdata-sync-single-run": "tsx scripts/test-alterdata-sync-single-run.ts",
     "test:alterdata-sync-background": "tsx scripts/test-alterdata-sync-background.ts",
     "test:alterdata-catalog-down": "tsx scripts/test-alterdata-catalog-down.ts",
+    "test:alterdata-pending-items": "tsx scripts/test-alterdata-pending-items.ts",
     "test:alterdata-recheck-all-stores": "tsx scripts/test-alterdata-recheck-all-stores.ts",
     "test:alterdata-supply-mapper": "tsx scripts/test-alterdata-supply-mapper.ts",
     "test:alterdata-sync-runner": "tsx scripts/test-alterdata-sync-runner.ts",

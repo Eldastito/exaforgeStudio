@@ -590,11 +590,20 @@ export class AlterdataSyncRunner {
     const erpComissao = { imported: 0 };
     try {
       const COMMISSION_BACKFILL_MONTHS = 18;
+      // Auditoria 12/2026: reler 18 meses a CADA rodada (~15 min) custava 18+
+      // chamadas por rodada para meses que quase nunca mudam. Agora a janela
+      // larga roda no máximo 1x a cada COMMISSION_FULL_EVERY_MS (cursor
+      // _meta/lastCommissionFull, gravado só se a leitura inteira deu certo —
+      // falha no meio volta a tentar a janela larga na rodada seguinte); nas
+      // demais rodadas lê só o mês atual e o anterior (fechamento/ajustes).
+      const COMMISSION_FULL_EVERY_MS = 24 * 3_600_000;
+      const lastFull = Number(AlterdataConnectorService.getCursor(orgId, "_meta", "lastCommissionFull", "")) || 0;
+      const fullWindow = Date.now() - lastFull >= COMMISSION_FULL_EVERY_MS;
       // Dedupe entre janelas pela MESMA chave natural do ingest (filial|matrícula|
       // dia) — se o payload não tiver data por linha, cada mês cai no seu fim-de-mês
       // (`w.end`), então meses distintos não colidem e o mesmo vendedor não conta 2x.
       const byKey = new Map<string, ErpSellerSaleRow>();
-      for (const w of lastMonthsWindows(COMMISSION_BACKFILL_MONTHS)) {
+      for (const w of lastMonthsWindows(fullWindow ? COMMISSION_BACKFILL_MONTHS : 2)) {
         let page = 1;
         while (page <= 50) {
           const { items, totalPages, body } = await AlterdataSyncService.apiGet(
@@ -617,6 +626,9 @@ export class AlterdataSyncRunner {
         }
       }
       if (byKey.size) erpComissao.imported += RetailErpSellerSalesService.ingest(orgId, Array.from(byKey.values()));
+      if (fullWindow) {
+        try { AlterdataConnectorService.setCursor(orgId, "_meta", "lastCommissionFull", "", String(Date.now())); } catch { /* noop */ }
+      }
       ledger.record({
         module: "sales", resource: "Venda/ComissaoVendasPorPeriodo", required: false,
         status: erpComissao.imported > 0 ? "ready" : "empty_but_valid",

@@ -52,7 +52,7 @@ async function main() {
   const orgOff = mkOrg(false);
 
   const app = express(); app.use(express.json());
-  app.use((req: any, _res, next) => { req.organizationId = String(req.headers["x-org"] || ""); req.userId = "u1"; next(); });
+  app.use((req: any, _res, next) => { req.organizationId = String(req.headers["x-org"] || ""); req.userId = "u1"; req.user = { userId: "u1", role: "owner" }; next(); });
   app.use("/api/integrations", integrationsRoutes);
   const server = app.listen(0);
   const port = (server.address() as any).port;

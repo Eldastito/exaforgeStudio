@@ -1,7 +1,8 @@
 import { domainLabel, plainSignalText, presentSignal } from "../server/SignalLanguage.js";
 import { FilialCodeAuditCard } from './retailops/FilialCodeAuditCard';
 import { MonthCheckCard } from './retailops/MonthCheckCard';
-import { STOPPED_AFTER_DAYS, candidateLabel, codeConfirmedMessage, confirmCodeQuestion, isStoppedCode, proposalLabel, sameNameQuestion } from './retailops/sellerCodeLabels';
+import { STOPPED_AFTER_DAYS, canReleaseHolder, candidateLabel, codeConfirmedMessage, confirmCodeQuestion, isStoppedCode, proposalLabel, releaseCodeQuestion, releasedMessage, sameNameQuestion } from './retailops/sellerCodeLabels';
+import { GuessedCodesCard } from './retailops/GuessedCodesCard';
 import { SellerPick } from './retailops/SellerPick';
 import { autoMatchRows, outsideTeamNames, type TeamPerson } from './retailops/sellerPickRules';
 import { ActionLink, TabLink, StoreFixLink } from '@/src/components/ui/ActionLink';
@@ -5513,7 +5514,7 @@ function RaceSection({ stores, manager }: { stores: any[]; manager?: boolean }) 
       </div>
       <p className="mt-1 text-[11px] text-zinc-500">O padrão da sua planilha: bateu a cota 1% · +10% 1,5% · +20% 2% · +30% 3% (vale a maior) · P.A ≥ 2,50 com cota · 1º/2º da semana · desvio de cota da rede · bloco do gerente. Cota individual vem do cadastro semanal ou da escala (cota da loja ÷ escalados). Ajuste tudo em “Configurar corrida”.</p>
 
-      {!manager && <div className="mt-2"><UnidentifiedSellersCard /><SellerDuplicatesCard /></div>}
+      {!manager && <div className="mt-2"><UnidentifiedSellersCard /><GuessedCodesCard /><SellerDuplicatesCard /></div>}
 
       {/* Vendas SEM loja atribuída — não entram na corrida (por que "não confere"). */}
       {race && race.unassigned && (
@@ -7793,7 +7794,7 @@ function UnidentifiedSellersCard() {
     setBusy(m);
     try {
       const r = await putSellerName(m, name);
-      if (!r.ok) return;
+      if (!r.ok) { if (r.taken) toast.error(r.taken.error); return; }
       toast.success(r.linkedTo ? codeConfirmedMessage(m, r.linkedTo, r.linked) : `Matrícula ${m} agora é ${name}.`);
       setNames(n => ({ ...n, [m]: '' })); load();
     } catch (e: any) { toast.error(e.message || 'Não foi possível salvar.'); } finally { setBusy(null); }
@@ -7972,7 +7973,7 @@ function SellersDirectoryTab({ embedStoreId }: { embedStoreId?: string } = {}) {
 
   return (
     <div>
-      {!embedStoreId && <><UnidentifiedSellersCard /><SellerDuplicatesCard /></>}
+      {!embedStoreId && <><UnidentifiedSellersCard /><GuessedCodesCard /><SellerDuplicatesCard /></>}
       <div className="mb-3 flex items-center gap-2 flex-wrap">
         {!embedStoreId && <span className="text-sm text-zinc-300">Vendedores da loja</span>}
         {!embedStoreId && (
@@ -8074,8 +8075,10 @@ async function linkCodeToPerson(matricula: string, sellerId: string): Promise<an
   return { mode: 'alias' };
 }
 
-async function putSellerName(matricula: string, name: string): Promise<{ ok: boolean; linkedTo?: string; linked?: any; data?: any }> {
-  const put = (extra?: Record<string, unknown>) => apiFetch(`/api/retailops/sellers/${encodeURIComponent(matricula)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, ...(extra || {}) }) });
+// `create`: cadastro de vendedor NOVO — se a matrícula já é de alguém, o servidor devolve quem está nela (`taken`)
+// em vez de renomear essa pessoa.
+async function putSellerName(matricula: string, name: string, opts?: { create?: boolean }): Promise<{ ok: boolean; linkedTo?: string; linked?: any; data?: any; taken?: any }> {
+  const put = (extra?: Record<string, unknown>) => apiFetch(`/api/retailops/sellers/${encodeURIComponent(matricula)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, ...(opts?.create ? { create: true } : {}), ...(extra || {}) }) });
   let r = await put();
   let d = await r.json().catch(() => ({}));
   if (r.status === 409 && d?.code === 'same_name_exists' && d.existing) {
@@ -8088,6 +8091,7 @@ async function putSellerName(matricula: string, name: string): Promise<{ ok: boo
     r = await put({ allowSameName: true });
     d = await r.json().catch(() => ({}));
   }
+  if (r.status === 409 && d?.code === 'matricula_taken') return { ok: false, taken: d };
   if (!r.ok) throw new Error(d.error || 'Falha ao salvar o vendedor.');
   return { ok: true, data: d };
 }
@@ -8155,8 +8159,7 @@ function SellerNameModal({ codigo, initialName, allowCodeEdit, storeId, storeNam
     const matricula = mat.trim();
     if (!matricula) { toast.error('Informe a matrícula (código do vendedor no PDV).'); return; }
     if (!name.trim()) { toast.error('Informe o nome do vendedor.'); return; }
-    // Cadastro: a matrícula já é de outra pessoa → salvar renomearia essa pessoa. Bloqueia.
-    if (ownerOfMat) { toast.error(`A matrícula ${matricula} já é de ${ownerOfMat.name}.`); return; }
+    // A matrícula já é de alguém: o servidor diz se essa pessoa vendeu com ela (bloqueia) ou se é palpite (oferece liberar).
     setSaving(true);
     try {
       // Código digitado à mão que nunca vendeu no caixa da loja: confirma antes (era assim que nasciam as matrículas "fantasma").
@@ -8164,7 +8167,18 @@ function SellerNameModal({ codigo, initialName, allowCodeEdit, storeId, storeNam
         const chk = await apiFetch(`/api/retailops/sellers/code-candidates?storeId=${encodeURIComponent(lotStore)}&matricula=${encodeURIComponent(matricula)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
         if (chk && chk.seenInStore === false && !window.confirm(`O código ${matricula} nunca vendeu no caixa de ${lotStoreName}.\n\nSe a pessoa ainda não vendeu, o melhor é esperar: quando o código dela começar a vender, o ZapFlow avisa a loja.\n\nCadastrar mesmo assim?`)) return;
       }
-      const res = await putSellerName(matricula, name.trim());
+      let res = await putSellerName(matricula, name.trim(), { create: allowCodeEdit });
+      if (res.taken) {
+        const holder = res.taken.holder;
+        if (!canReleaseHolder(holder)) { toast.error(res.taken.error); return; }
+        if (!window.confirm(releaseCodeQuestion(matricula, name.trim(), holder))) return;
+        const rr = await apiFetch(`/api/retailops/sellers/${holder.id}/release-code`, { method: 'POST' });
+        const dr = await rr.json().catch(() => ({}));
+        if (!rr.ok) { toast.error(dr.error || 'Não foi possível liberar o código.'); return; }
+        toast.info(releasedMessage(dr));
+        res = await putSellerName(matricula, name.trim(), { create: allowCodeEdit });
+        if (res.taken) { toast.error(res.taken.error); return; }
+      }
       if (!res.ok) return;
       if (res.linkedTo) { toast.success(codeConfirmedMessage(matricula, res.linkedTo, res.linked)); onSaved(); return; }
       const d = res.data;
@@ -8191,7 +8205,7 @@ function SellerNameModal({ codigo, initialName, allowCodeEdit, storeId, storeNam
         <label className="block text-[12px] text-zinc-400 mb-2">Matrícula
           <input value={mat} onChange={e => { setMat(e.target.value); setMatTouched(true); }} disabled={!allowCodeEdit} placeholder="Ex.: 1024" className="mt-1 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2.5 py-1.5 text-sm text-zinc-100 disabled:opacity-60 font-mono" />
           {allowCodeEdit && <span className="mt-1 block text-[10px] text-zinc-500">Use o código que a pessoa usa no caixa (escolha abaixo). Se ela ainda não vendeu, cadastre depois: quando o código dela começar a vender, o ZapFlow avisa a loja.</span>}
-          {ownerOfMat && <span className="mt-1 block text-[10px] text-rose-300">Essa matrícula já é de {ownerOfMat.name}.</span>}
+          {ownerOfMat && <span className="mt-1 block text-[10px] text-rose-300">Essa matrícula está com {ownerOfMat.name}. Ao salvar: se {ownerOfMat.name} nunca vendeu com ela (número antigo de palpite), dá para liberar o código; se vendeu, ela é de {ownerOfMat.name}.</span>}
         </label>
         {allowCodeEdit && (
           <div className="mb-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-2">

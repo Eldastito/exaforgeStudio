@@ -1676,7 +1676,7 @@ router.delete("/sellers/aliases/:aliasId", requireNetworkScope, (req: AuthReques
 router.get("/sellers/identity/guessed-codes", requireNetworkScope, (req: AuthRequest, res): any => {
   const orgId = req.organizationId;
   if (!orgId) return res.status(401).json({ error: "Unauthorized" });
-  res.json({ people: RetailSellerCodeReleaseService.guessed(orgId), recentDays: 30 });
+  res.json({ people: RetailSellerCodeReleaseService.guessed(orgId), recentDays: 30, salesFreshness: RetailSellerCodeReleaseService.salesFreshness(orgId) });
 });
 router.post("/sellers/identity/release-codes", requireNetworkScope, (req: AuthRequest, res): any => {
   const orgId = req.organizationId;
@@ -1689,7 +1689,7 @@ router.post("/sellers/:sellerId/release-code", requireNetworkScope, (req: AuthRe
   const orgId = req.organizationId;
   if (!orgId) return res.status(401).json({ error: "Unauthorized" });
   try { res.json(RetailSellerCodeReleaseService.release(orgId, req.params.sellerId, req.user?.userId)); }
-  catch (e: any) { res.status(/code_in_use|conflict/.test(e.message) ? 409 : 400).json({ error: String(e.message).replace(/^(code_in_use|matricula_conflict): /, "") }); }
+  catch (e: any) { res.status(/code_in_use|conflict|sales_stale/.test(e.message) ? 409 : 400).json({ error: String(e.message).replace(/^(code_in_use|matricula_conflict|sales_stale): /, "") }); }
 });
 // Corrige a matrícula OFICIAL de quem foi cadastrado no código errado (libera o código pro dono real).
 router.post("/sellers/:sellerId/matricula", requireNetworkScope, (req: AuthRequest, res): any => {

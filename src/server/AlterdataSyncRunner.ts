@@ -100,8 +100,13 @@ export class AlterdataSyncRunner {
     try {
     // 1) Referências (produtos). Coleta os códigos de referência sincronizados
     //    para, em seguida, puxar os códigos de barras POR referência. RF-08:
-    //    falha aqui é REGISTRADA (não silenciosa) e ainda propaga, porque as
-    //    fases seguintes dependem do catálogo.
+    //    falha aqui é REGISTRADA (não silenciosa). Auditoria 12/2026 (etapa 4):
+    //    só propaga se for AUTENTICAÇÃO (todo o resto falharia igual e martelaria
+    //    o Guardian). Outra falha pula só o resto do módulo Supply (barras e
+    //    saldo, mesmo serviço da ModaUp) e a rodada SEGUE para preço, caixa,
+    //    vendas e comissão — antes o catálogo fora do ar deixava o fechamento e
+    //    as vendas do dia sem chegar.
+    let supplyDown: string | null = null;
     const refCodes = new Set<string>();
     let ref = { imported: 0, pages: 0, fromVersion: "0", toVersion: "0" };
     try {
@@ -130,7 +135,8 @@ export class AlterdataSyncRunner {
         status: http === 401 ? "auth_failed" : "server_error",
         httpStatus: http, errorCode: classifyError(e, http), errorMessage: e,
       });
-      throw e;
+      if (http === 401 || classifyError(e, http) === "ALTERDATA_AUTH") throw e;
+      supplyDown = String(e?.message || e).slice(0, 200);
     }
 
     // 2) Códigos de barras (variantes/EAN). O supply da ModaUp NÃO expõe delta
@@ -138,7 +144,13 @@ export class AlterdataSyncRunner {
     //      GET /api/v1/CodigoDeBarras/ReferenciaRede/{referencia}/{rede}
     //    Então, para cada referência sincronizada, puxa suas barras e casa a grade.
     const bar = { imported: 0, refs: 0, errors: 0 };
-    if (rede) {
+    if (supplyDown) {
+      ledger.record({
+        module: "supply", resource: "CodigoDeBarras", required: true,
+        status: "unreachable", errorCode: "ALTERDATA_API",
+        errorMessage: `não lido: o módulo de produtos falhou nesta rodada (${supplyDown})`,
+      });
+    } else if (rede) {
       // Barras ENRIQUECEM a grade (cor/tamanho/EAN) e custam 1+ chamadas POR
       // referência — com milhares de referências isso não cabe numa execução.
       // Estoque e preço NÃO dependem delas (a variante nasce do próprio código
@@ -193,6 +205,14 @@ export class AlterdataSyncRunner {
 
     const saldos = { applied: 0, skippedNoStore: 0, skippedNoProduct: 0, sampleNoProduct: [] as string[] };
     for (const filial of filiais) {
+      if (supplyDown) {
+        ledger.record({
+          module: "supply", resource: "Saldo", filial, required: true,
+          status: "unreachable", errorCode: "ALTERDATA_API",
+          errorMessage: `não lido: o módulo de produtos falhou nesta rodada (${supplyDown})`,
+        });
+        continue;
+      }
       try {
         const res = await AlterdataSyncService.syncResource(orgId, {
           moduleKey: "supply", resource: "Saldo", filial,

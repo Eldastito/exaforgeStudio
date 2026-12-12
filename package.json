@@ -573,6 +573,7 @@
     "test:alterdata-sync": "tsx scripts/test-alterdata-sync.ts",
     "test:alterdata-http-timeout": "tsx scripts/test-alterdata-http-timeout.ts",
     "test:alterdata-sync-single-run": "tsx scripts/test-alterdata-sync-single-run.ts",
+    "test:alterdata-sync-background": "tsx scripts/test-alterdata-sync-background.ts",
     "test:alterdata-supply-mapper": "tsx scripts/test-alterdata-supply-mapper.ts",
     "test:alterdata-sync-runner": "tsx scripts/test-alterdata-sync-runner.ts",
     "test:alterdata-backfill-closings": "tsx scripts/test-alterdata-backfill-closings.ts",

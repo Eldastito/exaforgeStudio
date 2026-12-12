@@ -608,6 +608,7 @@
     "test:retail-seller-change-matricula": "tsx scripts/test-retail-seller-change-matricula.ts",
     "test:retail-seller-confirm-code": "tsx scripts/test-retail-seller-confirm-code.ts",
     "test:retail-seller-code-release": "tsx scripts/test-retail-seller-code-release.ts",
+    "test:retail-seller-code-release-stale": "tsx scripts/test-retail-seller-code-release-stale.ts",
     "test:retail-seller-identity": "tsx scripts/test-retail-seller-identity.ts",
     "test:retail-seller-identity-aggregation": "tsx scripts/test-retail-seller-identity-aggregation.ts",
     "test:retail-commission-policy-status": "tsx scripts/test-retail-commission-policy-status.ts",

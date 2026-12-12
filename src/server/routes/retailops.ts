@@ -138,7 +138,8 @@ import { RetailQuotaService, RetailClosingService, RetailTaskService, RetailResp
 import { RetailBoletaService } from "../RetailBoletaService.js";
 import { BusinessTimeService } from "../BusinessTimeService.js";
 import { RetailSellerDirectoryService } from "../RetailSellerDirectoryService.js";
-import { RetailSellerIdentityService } from "../RetailSellerIdentityService.js";
+import { RetailSellerIdentityService, normalizeAlias } from "../RetailSellerIdentityService.js";
+import { RetailSellerCodeReleaseService } from "../RetailSellerCodeReleaseService.js";
 import { RetailSellerCodeAuditService } from "../RetailSellerCodeAuditService.js";
 import { RetailSellerCodeBirthService } from "../RetailSellerCodeBirthService.js";
 import { RetailSellerCodeProposalService } from "../RetailSellerCodeProposalService.js";
@@ -1481,9 +1482,24 @@ router.put("/sellers/:matricula", requireNetworkScope, (req: AuthRequest, res): 
   // Dar nome a um código: se já existe pessoa ATIVA com esse nome em OUTRA matrícula, criar outra
   // linha duplicaria a pessoa (código e lançamento manual somariam separados). Devolve 409 com a
   // pessoa existente; a tela pergunta "é a mesma pessoa?" (liga o código) ou reenvia com allowSameName.
-  const current = db.prepare(`SELECT name FROM retail_sellers WHERE organization_id = ? AND matricula = ?`).get(orgId, matricula) as any;
+  const current = db.prepare(`SELECT id, name, active FROM retail_sellers WHERE organization_id = ? AND matricula = ?`).get(orgId, matricula) as any;
   // Nunca cria pessoa SEM nome (nem apaga o nome de quem tem): código sem nome é assunto de "Vendedores a identificar".
   if (!name && (!current || String(current.name || "").trim())) return res.status(400).json({ error: "Informe o nome do vendedor." });
+  // A matrícula já é de uma PESSOA. Duas situações viram 409 com quem está no código (a tela decide o que fazer):
+  //  - cadastro de vendedor NOVO (`create: true`): sem isso o upsert renomearia a pessoa que está no código;
+  //  - cadastro INATIVO de outra pessoa (nome diferente): antes ele era reaproveitado em silêncio e o vendedor novo
+  //    herdava histórico, login e escala de quem saiu. Renomear a mesma pessoa ativa (lápis) continua permitido.
+  if (current && String(current.name || "").trim() && name) {
+    const otherInactive = Number(current.active) !== 1 && normalizeAlias(name) !== normalizeAlias(current.name);
+    if (req.body?.create === true || otherInactive) {
+      const holder = RetailSellerCodeReleaseService.holderOf(orgId, matricula);
+      const who = holder?.name || "outra pessoa";
+      const error = holder?.sold
+        ? `O código ${matricula} já vendeu no caixa como ${who}. Ele é de ${who}; confira o número com a loja.`
+        : `A matrícula ${matricula} está com ${who}${holder?.active ? "" : " (inativo)"}, que nunca vendeu com ela — número antigo de palpite. Libere o código para cadastrar.`;
+      return res.status(409).json({ error, code: "matricula_taken", holder });
+    }
+  }
   if (name && !String(current?.name || "").trim() && req.body?.allowSameName !== true) {
     const existing = RetailSellerCodeBirthService.sameNameSeller(orgId, name, matricula);
     if (existing) return res.status(409).json({ error: `Já existe ${existing.name} (matrícula ${existing.matricula}). Se é a mesma pessoa, ligue este código a ela em vez de criar outra.`, code: "same_name_exists", existing });
@@ -1654,6 +1670,26 @@ router.delete("/sellers/aliases/:aliasId", requireNetworkScope, (req: AuthReques
   const orgId = req.organizationId;
   if (!orgId) return res.status(401).json({ error: "Unauthorized" });
   res.json({ ok: RetailSellerIdentityService.removeAlias(orgId, req.params.aliasId, req.user?.userId) });
+});
+// Faxina das matrículas de PALPITE (nunca venderam): lista e libera (a pessoa fica com o código ligado que vende, ou
+// "sem código do caixa"). Nada é apagado; código que já vendeu nunca é liberado. owner/admin da rede.
+router.get("/sellers/identity/guessed-codes", requireNetworkScope, (req: AuthRequest, res): any => {
+  const orgId = req.organizationId;
+  if (!orgId) return res.status(401).json({ error: "Unauthorized" });
+  res.json({ people: RetailSellerCodeReleaseService.guessed(orgId), recentDays: 30 });
+});
+router.post("/sellers/identity/release-codes", requireNetworkScope, (req: AuthRequest, res): any => {
+  const orgId = req.organizationId;
+  if (!orgId) return res.status(401).json({ error: "Unauthorized" });
+  const ids = Array.isArray(req.body?.sellerIds) ? req.body.sellerIds : [];
+  if (!ids.length) return res.status(400).json({ error: "Escolha quem vai ter o código liberado." });
+  res.json({ results: RetailSellerCodeReleaseService.releaseMany(orgId, ids, req.user?.userId) });
+});
+router.post("/sellers/:sellerId/release-code", requireNetworkScope, (req: AuthRequest, res): any => {
+  const orgId = req.organizationId;
+  if (!orgId) return res.status(401).json({ error: "Unauthorized" });
+  try { res.json(RetailSellerCodeReleaseService.release(orgId, req.params.sellerId, req.user?.userId)); }
+  catch (e: any) { res.status(/code_in_use|conflict/.test(e.message) ? 409 : 400).json({ error: String(e.message).replace(/^(code_in_use|matricula_conflict): /, "") }); }
 });
 // Corrige a matrícula OFICIAL de quem foi cadastrado no código errado (libera o código pro dono real).
 router.post("/sellers/:sellerId/matricula", requireNetworkScope, (req: AuthRequest, res): any => {

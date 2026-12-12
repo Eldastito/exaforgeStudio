@@ -60,3 +60,37 @@ export function codeConfirmedMessage(code: string, name: string, r?: { mode?: st
   }
   return `Código ${code} agora é de ${name}.${r?.note ? ` ${r.note}` : ''}`;
 }
+
+// ── Matrícula de PALPITE (número antigo da "próxima matrícula" que nunca vendeu) ──────────────────────────────
+
+/** Quem está no código (409 `matricula_taken` do cadastro). */
+export type CodeHolder = { id: string; name: string | null; matricula: string; active: boolean; sold: boolean; placeholder: boolean };
+
+/** Só dá para liberar quando quem está no código NUNCA vendeu com ele (palpite). Código que vendeu é da pessoa. */
+export const canReleaseHolder = (h: CodeHolder | null | undefined): boolean => !!h && !h.sold && !h.placeholder;
+
+/** Pergunta do cadastro quando o código está preso num palpite. */
+export function releaseCodeQuestion(code: string, newName: string, h: CodeHolder): string {
+  const who = h.name || 'outra pessoa';
+  return `A matrícula ${code} está com ${who}${h.active ? '' : ' (inativo)'}, mas ${who} nunca vendeu no caixa com ela — é um número antigo de palpite.\n\nLiberar o código e cadastrar ${newName}?\n\n${who} continua no ZapFlow (nome, lojas, escala e histórico) e fica sem esse código.`;
+}
+
+/** Aviso depois de liberar: a pessoa foi para o código ligado que vende, ou ficou "sem código do caixa". */
+export function releasedMessage(r: { name?: string | null; from: string; to: string; mode: string }): string {
+  const who = r.name || 'A pessoa';
+  return r.mode === 'real_code'
+    ? `${who} passou para a matrícula ${r.to} (o código que vende); a ${r.from} ficou livre.`
+    : `${who} ficou sem código do caixa; a ${r.from} ficou livre.`;
+}
+
+/** Faxina: vêm marcados só os cadastros antigos — o recente pode ser código real que ainda não vendeu. */
+export function defaultReleaseSelection(people: Array<{ sellerId: string; recent: boolean }>): string[] {
+  return people.filter((p) => !p.recent).map((p) => p.sellerId);
+}
+
+/** Destino de cada pessoa na faxina (mostrado antes de liberar). */
+export function releaseTargetLabel(p: { target: string | null; sellingCodes: string[] }): string {
+  if (p.target) return `vai para ${p.target} (código ligado que vende)`;
+  if (p.sellingCodes.length > 1) return `fica sem código oficial (tem ${p.sellingCodes.length} códigos ligados que vendem: ${p.sellingCodes.join(', ')})`;
+  return 'fica sem código do caixa até o código real vender';
+}

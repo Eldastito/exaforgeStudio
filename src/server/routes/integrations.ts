@@ -12,6 +12,7 @@ import { GoogleOAuthService } from "../GoogleOAuthService.js";
 import { GoogleAutomationService } from "../GoogleAutomationService.js";
 import { ReportsService } from "../ReportsService.js";
 import { AlterdataConnectorService } from "../AlterdataConnectorService.js";
+import { RetailStoreScopeService } from "../RetailStoreScopeService.js";
 import { AlterdataSyncRunner } from "../AlterdataSyncRunner.js";
 import { AlterdataReadinessService } from "../AlterdataReadinessService.js";
 import { AlterdataSyncLedgerService, type LedgerRunStatus } from "../AlterdataSyncLedgerService.js";
@@ -489,6 +490,21 @@ router.delete("/backups/:id", (req: AuthRequest, res): any => {
   } catch (e: any) { res.status(500).json({ error: e.message }); }
 });
 
+// Auditoria 12/2026: as rotas da Alterdata não conferiam papel — qualquer usuário
+// logado (sem perfil RBAC) podia trocar credenciais, ressincronizar ou promover
+// ambiente pela API. Ações e diagnósticos exigem dono/admin da REDE (mesma regra
+// do requireNetworkScope de retailops: gerente restrito às suas lojas não mexe na
+// integração, que é da rede inteira). Leituras de status (status, last-sync,
+// readiness, catalog-grade, lgpd-approvals GET) seguem abertas como antes.
+const requireAlterdataAdmin = (req: AuthRequest, res: any, next: any): any => {
+  const role = req.user?.role || "";
+  if (!["owner", "admin"].includes(role)) return res.status(403).json({ error: "Forbidden" });
+  if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
+  const scope = RetailStoreScopeService.allowed(req.organizationId, req.user?.userId || "", role);
+  if (!scope.unrestricted) return res.status(403).json({ error: "A integração é da rede inteira; sua conta está restrita às suas lojas." });
+  next();
+};
+
 // ===== Integração Alterdata/ModaUp (ADR-105) — config por organização =====
 // Fundação: guarda credenciais CIFRADAS + rede/filial + flag. A sincronização
 // real (Fase 1) entra quando a Alterdata fornecer token + homologação.
@@ -504,7 +520,7 @@ router.get("/alterdata/status", (req: AuthRequest, res): any => {
   res.json({ ...AlterdataConnectorService.publicSettings(req.organizationId), pdvAutoClosing: AlterdataConnectorService.isPdvAutoClosing(req.organizationId), pdvCustomerImport: AlterdataConnectorService.isPdvCustomerImport(req.organizationId), pdvFilialScoped: AlterdataConnectorService.isPdvFilialScoped(req.organizationId) });
 });
 
-router.put("/alterdata/settings", (req: AuthRequest, res): any => {
+router.put("/alterdata/settings", requireAlterdataAdmin, (req: AuthRequest, res): any => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   const b = req.body || {};
   AlterdataConnectorService.saveSettings(req.organizationId, {
@@ -526,7 +542,7 @@ router.put("/alterdata/settings", (req: AuthRequest, res): any => {
 // resync, sem limpar cursores; a tela acompanha por GET /alterdata/last-sync,
 // que devolve o resumo e a mensagem honesta (RF-12) quando a rodada termina.
 // Rodada já em andamento → não enfileira outra; a tela só passa a acompanhá-la.
-router.post("/alterdata/sync", async (req: AuthRequest, res): Promise<any> => {
+router.post("/alterdata/sync", requireAlterdataAdmin, async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
     const alreadyRunning = AlterdataSyncRunner.isRunning(req.organizationId);
@@ -545,7 +561,7 @@ router.post("/alterdata/sync", async (req: AuthRequest, res): Promise<any> => {
 // dezenas de milhares de preços) a execução leva vários minutos — responder
 // síncrono estourava o timeout do navegador/proxy e o botão "girava" para
 // sempre. A tela acompanha por GET /alterdata/last-sync.
-router.post("/alterdata/resync", async (req: AuthRequest, res): Promise<any> => {
+router.post("/alterdata/resync", requireAlterdataAdmin, async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
     const cleared = AlterdataConnectorService.clearCursors(req.organizationId);
@@ -564,7 +580,7 @@ router.post("/alterdata/resync", async (req: AuthRequest, res): Promise<any> => 
 // da(s) filial(is) pelos endpoints por-data. Roda em SEGUNDO PLANO (dezenas de
 // chamadas por filial). Sem `filial` no corpo → recupera todas as filiais
 // configuradas. owner/admin (mesma superfície do resync).
-router.post("/alterdata/backfill-closings", async (req: AuthRequest, res): Promise<any> => {
+router.post("/alterdata/backfill-closings", requireAlterdataAdmin, async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
     const settings = AlterdataConnectorService.publicSettings(req.organizationId);
@@ -605,7 +621,7 @@ router.get("/alterdata/last-sync", (req: AuthRequest, res): any => {
 // linhas cruas do ResumoFecharMovimento (título→valor por turno) × soma das
 // boletas do VendaMalote no banco × o que o fechamento gravou. Read-only;
 // responde SE o cartão está noutra linha do resumo ou se nem passou no caixa.
-router.post("/alterdata/day-xray", async (req: AuthRequest, res): Promise<any> => {
+router.post("/alterdata/day-xray", requireAlterdataAdmin, async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
     const filial = String(req.body?.filial || "").trim();
@@ -620,7 +636,7 @@ router.post("/alterdata/day-xray", async (req: AuthRequest, res): Promise<any> =
 // DIAGNÓSTICO: filiais que VENDEM no ERP mas NÃO têm loja cadastrada (órfãs) —
 // com a última data de movimento de cada uma. Uma órfã com movimento recente é
 // candidata a "pra onde uma loja migrou de código". Read-only. owner/admin.
-router.post("/alterdata/orphan-filiais", async (req: AuthRequest, res): Promise<any> => {
+router.post("/alterdata/orphan-filiais", requireAlterdataAdmin, async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
     const rows = await AlterdataSyncRunner.orphanFiliaisReport(req.organizationId);
@@ -634,7 +650,7 @@ router.post("/alterdata/orphan-filiais", async (req: AuthRequest, res): Promise<
 // venda de cada filial informada (varre ResumoFecharMovimento em background) pra
 // provar uma passagem de bastão entre códigos (o velho parou ↔ o novo começou).
 // Sem `filiais` no corpo → usa as filiais configuradas. Read-only. owner/admin.
-router.post("/alterdata/filial-timeline", async (req: AuthRequest, res): Promise<any> => {
+router.post("/alterdata/filial-timeline", requireAlterdataAdmin, async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
     const settings = AlterdataConnectorService.publicSettings(req.organizationId);
@@ -655,7 +671,7 @@ router.post("/alterdata/filial-timeline", async (req: AuthRequest, res): Promise
 // DIAGNÓSTICO ("Testar módulos"): probe cada endpoint (Referencia/CodigoDeBarras/
 // Saldo/Preco) separadamente e devolve o HTTP status de cada um, para isolar por
 // eliminação qual está devolvendo 500 na homologação. Não grava nada.
-router.post("/alterdata/probe", async (req: AuthRequest, res): Promise<any> => {
+router.post("/alterdata/probe", requireAlterdataAdmin, async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
     const probes = await AlterdataSyncRunner.probeOrg(req.organizationId);
@@ -685,7 +701,7 @@ router.get("/alterdata/readiness", (req: AuthRequest, res): any => {
 // Últimas runs do ledger (RF-06) — cabeçalho + contagem de resources. Usado
 // pela tela de Integrações pra mostrar histórico. Detalhes por run vêm em
 // GET /alterdata/runs/:id.
-router.get("/alterdata/runs", (req: AuthRequest, res): any => {
+router.get("/alterdata/runs", requireAlterdataAdmin, (req: AuthRequest, res): any => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   const raw = String((req.query.environment as string | undefined) || "").toLowerCase();
   const environment: AlterdataEnvironment = raw === "prod" ? "prod" : "homolog";
@@ -694,7 +710,7 @@ router.get("/alterdata/runs", (req: AuthRequest, res): any => {
   res.json({ ok: true, runs });
 });
 
-router.get("/alterdata/runs/:id", (req: AuthRequest, res): any => {
+router.get("/alterdata/runs/:id", requireAlterdataAdmin, (req: AuthRequest, res): any => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   const detail = AlterdataSyncLedgerService.getRun(String(req.params.id));
   if (!detail) return res.status(404).json({ ok: false, error: "run não encontrada" });
@@ -705,7 +721,7 @@ router.get("/alterdata/runs/:id", (req: AuthRequest, res): any => {
 // PRD RF-11/RF-16 (PR 6): promoção formal do env pra 'validated' + registro
 // LGPD. `dry-run` (query ?dry=1) devolve blockers sem gravar — a UI usa esse
 // modo pra habilitar/desabilitar o botão "Promover".
-router.post("/alterdata/promote", (req: AuthRequest, res): any => {
+router.post("/alterdata/promote", requireAlterdataAdmin, (req: AuthRequest, res): any => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   const raw = String((req.body?.environment as string | undefined) || (req.query.environment as string | undefined) || "").toLowerCase();
   const environment: AlterdataEnvironment = raw === "prod" ? "prod" : "homolog";
@@ -733,7 +749,7 @@ router.post("/alterdata/promote", (req: AuthRequest, res): any => {
 // pela integração. Sem essa aprovação, promote() e /settings bloqueiam
 // pdvCustomerImport em produção. Toda aprovação fica no histórico
 // (audit trail — nunca DELETE, só revoke).
-router.post("/alterdata/lgpd-approvals", (req: AuthRequest, res): any => {
+router.post("/alterdata/lgpd-approvals", requireAlterdataAdmin, (req: AuthRequest, res): any => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   const userId = (req as any).userId;
   if (!userId) return res.status(401).json({ ok: false, error: "user id ausente" });
@@ -767,7 +783,9 @@ router.get("/alterdata/lgpd-approvals", (req: AuthRequest, res): any => {
 // Devolve enabled + breakdown de receita por mês por source (pdv=Alterdata
 // via PDV, manual, whatsapp, other) + amostra dos últimos fechamentos
 // elegíveis. Usado pelo Diretor IA / DRE / snapshot pra provar origem do dado.
-router.get("/alterdata/revenue-bridge", (req: AuthRequest, res): any => {
+// Liga/desliga NÃO fica aqui (auditoria 12/2026): o PUT era cópia sem trava do
+// PUT /api/retailops/revenue-bridge (mesma flag), que é o que a tela usa.
+router.get("/alterdata/revenue-bridge", requireAlterdataAdmin, (req: AuthRequest, res): any => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   const months = req.query.months ? Math.max(1, Math.min(24, Number(req.query.months))) : 3;
   const recentLimit = req.query.recent ? Math.max(1, Math.min(500, Number(req.query.recent))) : 50;
@@ -775,21 +793,9 @@ router.get("/alterdata/revenue-bridge", (req: AuthRequest, res): any => {
   res.json({ ok: true, audit });
 });
 
-// Liga/desliga a ponte (RF-15: decisão explícita registrada). Grava audit
-// log; o efeito só aparece na próxima passagem do FinancialLedgerService.
-router.put("/alterdata/revenue-bridge", (req: AuthRequest, res): any => {
-  if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
-  const userId = (req as any).userId;
-  if (!userId) return res.status(401).json({ ok: false, error: "user id ausente" });
-  const on = !!req.body?.enabled;
-  const enabled = AlterdataRevenueBridgeService.setEnabled(req.organizationId, on);
-  logAuthEvent(req.organizationId, userId, null, 'ALTERDATA_REVENUE_BRIDGE_TOGGLE', { enabled });
-  res.json({ ok: true, enabled });
-});
-
 // Testa a emissão do token no Guardian com as credenciais gravadas (ADR-105).
 // Responde só com o status público (sem token/segredo). Erro → mensagem amigável.
-router.post("/alterdata/test-token", async (req: AuthRequest, res): Promise<any> => {
+router.post("/alterdata/test-token", requireAlterdataAdmin, async (req: AuthRequest, res): Promise<any> => {
   if (!req.organizationId) return res.status(401).json({ error: "Unauthorized" });
   try {
     const { expiresAt } = await AlterdataConnectorService.acquireToken(req.organizationId);

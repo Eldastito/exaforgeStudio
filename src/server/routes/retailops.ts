@@ -1528,18 +1528,6 @@ router.get("/sellers/code-candidates", requireNetworkScope, (req: AuthRequest, r
   } catch (e: any) { res.status(404).json({ error: e.message }); }
 });
 
-// Sugere a PRÓXIMA matrícula no padrão da rede (auto-preencher no cadastro de
-// vendedor novo). Registrado ANTES de `/sellers/:sellerId/*` — `next-matricula`
-// é um único segmento e não colide com as rotas de lotação.
-router.get("/sellers/next-matricula", requireRole("owner", "admin"), (req: AuthRequest, res): any => {
-  const orgId = req.organizationId;
-  if (!orgId) return res.status(401).json({ error: "Unauthorized" });
-  const storeId = String(req.query.storeId || "");
-  if (!storeId) return res.status(400).json({ error: "storeId obrigatório" });
-  try { res.json({ matricula: RetailSellerDirectoryService.nextMatricula(orgId, storeId) }); }
-  catch (e: any) { res.status(404).json({ error: e.message }); }
-});
-
 // "Excluir" vendedor = desativa a identidade + encerra as lotações (soft delete,
 // preserva histórico de comissão/venda pela matrícula). owner/admin.
 router.delete("/sellers/:sellerId", requireNetworkScope, (req: AuthRequest, res): any => {
